@@ -1,0 +1,6 @@
+{
+  "name": "Terracast",
+  "description": "An offline-first personal vitality terrarium, daily habit check-in, and reflective journal PWA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
