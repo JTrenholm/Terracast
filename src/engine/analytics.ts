@@ -1,4 +1,4 @@
-import type { DailyLog, Habit, JournalEntry, Pillar } from '../types/models';
+import type { CheckInSlot, DailyLog, Habit, JournalEntry, Pillar } from '../types/models';
 import {
   addCalendarDays,
   compareDateKeys,
@@ -1214,7 +1214,12 @@ export function buildCorrelationMatrix(
 }
 
 export type RetroSliceType = 'habit' | 'tag_or_signal' | 'keyword' | 'calendar' | 'period';
-export type RetroOutcomeType = Pillar | 'overall' | 'unstickWins';
+export type RetroOutcomeType =
+  | Pillar
+  | 'overall'
+  | 'unstickWins'
+  | 'withinDayShift'
+  | 'nextDayAmBaseline';
 export type RetroLagDays = 0 | 1 | 3;
 
 export interface RetroSliceConfig {
@@ -1247,9 +1252,498 @@ export interface RetroSliceResult {
   pointsB: SliceDayPoint[];
 }
 
+export function getSlotPillarScore(
+  log: DailyLog | undefined,
+  slot: CheckInSlot,
+  pillar: Pillar
+): number | null {
+  if (!log) return null;
+  const val = log[slot]?.[pillar];
+  return isValidPillarScore(val) ? val : null;
+}
+
+export function getSlotOverallScore(log: DailyLog | undefined, slot: CheckInSlot): number | null {
+  if (!log) return null;
+  const vals: number[] = [];
+  for (const pillar of ALL_PILLARS) {
+    const v = getSlotPillarScore(log, slot, pillar);
+    if (v !== null) vals.push(v);
+  }
+  if (vals.length === 0) return null;
+  return finiteRound(mean(vals), 2);
+}
+
+/**
+ * Computes paired within-day shift (PM - AM) for a single pillar or overall mean
+ * across pillars that have BOTH valid AM and valid PM scores on that date.
+ * Returns null whenever paired AM+PM values are missing; never returns NaN.
+ */
+export function getWithinDayShift(
+  log: DailyLog | undefined,
+  target: TargetMetric = 'overall'
+): number | null {
+  if (!log) return null;
+  if (target !== 'overall') {
+    const amVal = getSlotPillarScore(log, 'am', target);
+    const pmVal = getSlotPillarScore(log, 'pm', target);
+    if (amVal === null || pmVal === null) return null;
+    return finiteRound(pmVal - amVal, 2);
+  }
+
+  const diffs: number[] = [];
+  for (const pillar of ALL_PILLARS) {
+    const amVal = getSlotPillarScore(log, 'am', pillar);
+    const pmVal = getSlotPillarScore(log, 'pm', pillar);
+    if (amVal !== null && pmVal !== null) {
+      diffs.push(pmVal - amVal);
+    }
+  }
+  if (diffs.length === 0) return null;
+  return finiteRound(mean(diffs), 2);
+}
+
+export interface HabitTrajectoryShiftFinding {
+  habitId: string;
+  habitLabel: string;
+  pillar: Pillar;
+  deltaShift: number;
+  meanShiftDone: number;
+  meanShiftSkipped: number;
+  nDone: number;
+  nSkipped: number;
+  cohensD: number;
+  signalTier: SignalTier;
+}
+
+export interface RoughMorningRescueFinding {
+  id: string;
+  kind: 'habit' | 'tag';
+  label: string;
+  habitId?: string;
+  pillar?: Pillar;
+  signalToken?: string;
+  meanRescueShift: number;
+  baselineRoughShift: number | null;
+  deltaOverBaseline: number | null;
+  nRoughPresent: number;
+  nRoughAbsent: number;
+  summary: string;
+}
+
+export interface SleepToMorningBaselineFinding {
+  id: string;
+  kind: 'habit' | 'tag';
+  label: string;
+  habitId?: string;
+  signalToken?: string;
+  targetPillar: 'physical' | 'mental';
+  delta: number;
+  meanPresent: number;
+  meanAbsent: number;
+  nPresent: number;
+  nAbsent: number;
+  pairs: number;
+  signalTier: SignalTier;
+  summary: string;
+}
+
+export interface WithinDayShiftInsights {
+  pairedDaysCount: number;
+  unlocked: boolean;
+  avgOverallShift: number | null;
+  avgAmOverall: number | null;
+  avgPmOverall: number | null;
+  roughMorningCount: number;
+  habitTrajectoryLifters: HabitTrajectoryShiftFinding[];
+  habitTrajectoryDrainers: HabitTrajectoryShiftFinding[];
+  allHabitShifts: HabitTrajectoryShiftFinding[];
+  roughMorningRescues: RoughMorningRescueFinding[];
+  sleepToMorningBaselines: SleepToMorningBaselineFinding[];
+}
+
+/**
+ * Pure, NaN-safe Within-Day Shift & Next-Day Morning Baseline engine.
+ * - Habit Trajectory Lift: compares (PM - AM) shift on paired Done vs Skipped days.
+ * - Rough-Morning Rescue Finder: identifies habits/tags that reliably rebound low mornings (AM <= 2).
+ * - Pure Sleep-to-Morning Baseline: pairs day t habits/tags with day t+1 AM Physical & Mental scores.
+ */
+export function computeWithinDayShiftInsights(
+  logs: readonly DailyLog[],
+  habits: readonly Habit[],
+  _journals: readonly JournalEntry[] = []
+): WithinDayShiftInsights {
+  const sortedLogs = [...logs].sort((a, b) => compareDateKeys(a.date, b.date));
+  const logsByDate = new Map<string, DailyLog>(sortedLogs.map((l) => [l.date, l]));
+  const activeHabits = habits.filter((h) => h.active);
+  const hasDemoLogs = sortedLogs.some((l) => l.isDemo === true);
+
+  const pairedEntries: Array<{
+    log: DailyLog;
+    shift: number;
+    amOverall: number | null;
+    pmOverall: number | null;
+    isRoughMorning: boolean;
+    tagTokens: Set<string>;
+    tagLabels: Map<string, string>;
+  }> = [];
+
+  for (const log of sortedLogs) {
+    const shift = getWithinDayShift(log, 'overall');
+    if (shift === null) continue;
+    const amOverall = getSlotOverallScore(log, 'am');
+    const pmOverall = getSlotOverallScore(log, 'pm');
+
+    const amPhys = getSlotPillarScore(log, 'am', 'physical');
+    const amMent = getSlotPillarScore(log, 'am', 'mental');
+    const amSpir = getSlotPillarScore(log, 'am', 'spiritual');
+    const isRoughMorning =
+      (amPhys !== null && amPhys <= 2) ||
+      (amMent !== null && amMent <= 2) ||
+      (amSpir !== null && amSpir <= 2) ||
+      (amOverall !== null && amOverall <= 2.5);
+
+    const tagTokens = new Set<string>();
+    const tagLabels = new Map<string, string>();
+    for (const rawTag of log.contextTags) {
+      const trimmed = rawTag.trim();
+      const norm = normalizeContextTagToken(trimmed);
+      if (norm) {
+        tagTokens.add(norm);
+        if (!tagLabels.has(norm)) tagLabels.set(norm, trimmed);
+      }
+    }
+
+    pairedEntries.push({
+      log,
+      shift,
+      amOverall,
+      pmOverall,
+      isRoughMorning,
+      tagTokens,
+      tagLabels,
+    });
+  }
+
+  const pairedDaysCount = pairedEntries.length;
+  const unlocked = pairedDaysCount >= 4;
+  const avgOverallShift =
+    pairedDaysCount > 0 ? finiteRound(mean(pairedEntries.map((e) => e.shift)), 2) : null;
+  const amOveralls = pairedEntries
+    .map((e) => e.amOverall)
+    .filter((v): v is number => v !== null);
+  const pmOveralls = pairedEntries
+    .map((e) => e.pmOverall)
+    .filter((v): v is number => v !== null);
+  const avgAmOverall = amOveralls.length > 0 ? finiteRound(mean(amOveralls), 2) : null;
+  const avgPmOverall = pmOveralls.length > 0 ? finiteRound(mean(pmOveralls), 2) : null;
+
+  const roughEntries = pairedEntries.filter((e) => e.isRoughMorning);
+  const roughMorningCount = roughEntries.length;
+
+  // 1. Habit Trajectory Lift (Done vs Skipped PM - AM shift)
+  const allHabitShifts: HabitTrajectoryShiftFinding[] = [];
+  if (unlocked) {
+    for (const habit of activeHabits) {
+      const createdDate = getLocalDateKey(new Date(habit.createdAt));
+      const doneShifts: number[] = [];
+      const skippedShifts: number[] = [];
+
+      for (const entry of pairedEntries) {
+        if (entry.log.completedHabitIds.includes(habit.id)) {
+          doneShifts.push(entry.shift);
+        } else if (
+          hasDemoLogs ||
+          entry.log.isDemo ||
+          compareDateKeys(entry.log.date, createdDate) >= 0
+        ) {
+          skippedShifts.push(entry.shift);
+        }
+      }
+
+      const stat = welchTwoSampleTest(doneShifts, skippedShifts);
+      if (stat.status !== 'ok') continue;
+
+      allHabitShifts.push({
+        habitId: habit.id,
+        habitLabel: habit.label,
+        pillar: habit.pillar,
+        deltaShift: stat.delta,
+        meanShiftDone: stat.meanA,
+        meanShiftSkipped: stat.meanB,
+        nDone: stat.nA,
+        nSkipped: stat.nB,
+        cohensD: stat.cohensD,
+        signalTier: stat.signalTier,
+      });
+    }
+  }
+
+  allHabitShifts.sort((a, b) => Math.abs(b.deltaShift) - Math.abs(a.deltaShift));
+
+  const habitTrajectoryLifters = allHabitShifts
+    .filter((f) => f.deltaShift >= 0.3)
+    .sort((a, b) => b.deltaShift - a.deltaShift);
+
+  const habitTrajectoryDrainers = allHabitShifts
+    .filter((f) => f.deltaShift <= -0.3)
+    .sort((a, b) => a.deltaShift - b.deltaShift);
+
+  // 2. Rough-Morning Rescue Finder (AM <= 2 -> reliable positive PM rebound)
+  const roughMorningRescues: RoughMorningRescueFinding[] = [];
+  if (unlocked && roughMorningCount >= 3) {
+    for (const habit of activeHabits) {
+      const presentShifts: number[] = [];
+      const absentShifts: number[] = [];
+      for (const entry of roughEntries) {
+        if (entry.log.completedHabitIds.includes(habit.id)) {
+          presentShifts.push(entry.shift);
+        } else {
+          absentShifts.push(entry.shift);
+        }
+      }
+      if (presentShifts.length < 3) continue;
+      const meanRescue = finiteRound(mean(presentShifts), 2);
+      if (meanRescue < 0.7) continue;
+
+      const baseline = absentShifts.length >= 2 ? finiteRound(mean(absentShifts), 2) : null;
+      const deltaOver = baseline !== null ? finiteRound(meanRescue - baseline, 2) : null;
+      if (deltaOver !== null && deltaOver < 0.25) continue;
+
+      roughMorningRescues.push({
+        id: `rescue-habit-${habit.id}`,
+        kind: 'habit',
+        label: habit.label,
+        habitId: habit.id,
+        pillar: habit.pillar,
+        meanRescueShift: meanRescue,
+        baselineRoughShift: baseline,
+        deltaOverBaseline: deltaOver,
+        nRoughPresent: presentShifts.length,
+        nRoughAbsent: absentShifts.length,
+        summary: `On rough mornings, ${habit.label} lifted your day by +${meanRescue.toFixed(1)} pts by evening (${presentShifts.length} rough mornings).`,
+      });
+    }
+
+    // Context tags on rough mornings
+    const allRoughTagTokens = new Map<string, string>();
+    for (const entry of roughEntries) {
+      for (const [tok, lbl] of entry.tagLabels.entries()) {
+        if (!allRoughTagTokens.has(tok)) allRoughTagTokens.set(tok, lbl);
+      }
+    }
+
+    for (const [token, rawLabel] of allRoughTagTokens.entries()) {
+      const presentShifts: number[] = [];
+      const absentShifts: number[] = [];
+      for (const entry of roughEntries) {
+        if (entry.tagTokens.has(token)) {
+          presentShifts.push(entry.shift);
+        } else {
+          absentShifts.push(entry.shift);
+        }
+      }
+      if (presentShifts.length < 3) continue;
+      const meanRescue = finiteRound(mean(presentShifts), 2);
+      if (meanRescue < 0.75) continue;
+
+      const baseline = absentShifts.length >= 2 ? finiteRound(mean(absentShifts), 2) : null;
+      const deltaOver = baseline !== null ? finiteRound(meanRescue - baseline, 2) : null;
+      if (deltaOver !== null && deltaOver < 0.25) continue;
+
+      const displayLabel = rawLabel || formatSignalLabel(token);
+      roughMorningRescues.push({
+        id: `rescue-tag-${token}`,
+        kind: 'tag',
+        label: displayLabel,
+        signalToken: token,
+        meanRescueShift: meanRescue,
+        baselineRoughShift: baseline,
+        deltaOverBaseline: deltaOver,
+        nRoughPresent: presentShifts.length,
+        nRoughAbsent: absentShifts.length,
+        summary: `On rough mornings tagged "${displayLabel}", your day rebounded +${meanRescue.toFixed(1)} pts by evening (${presentShifts.length} days).`,
+      });
+    }
+
+    roughMorningRescues.sort((a, b) => {
+      const scoreA = a.meanRescueShift + (a.deltaOverBaseline ?? 0) * 0.5;
+      const scoreB = b.meanRescueShift + (b.deltaOverBaseline ?? 0) * 0.5;
+      return scoreB - scoreA;
+    });
+  }
+
+  // 3. Pure Sleep-to-Morning Baseline (Day t -> Day t+1 AM Physical & Mental)
+  const sleepToMorningBaselines: SleepToMorningBaselineFinding[] = [];
+  const nextDayAmTargets: ReadonlyArray<'physical' | 'mental'> = ['physical', 'mental'];
+
+  // Collect calendar-adjacent (dayT -> dayT+1) pairs where dayT+1 has an AM score
+  const lagAmPairs: Array<{
+    prevLog: DailyLog;
+    nextAmPhysical: number | null;
+    nextAmMental: number | null;
+    prevTagTokens: Set<string>;
+    prevTagLabels: Map<string, string>;
+  }> = [];
+
+  for (const prevLog of sortedLogs) {
+    const nextDate = addCalendarDays(prevLog.date, 1);
+    const nextLog = logsByDate.get(nextDate);
+    if (!nextLog) continue;
+    const nextAmPhysical = getSlotPillarScore(nextLog, 'am', 'physical');
+    const nextAmMental = getSlotPillarScore(nextLog, 'am', 'mental');
+    if (nextAmPhysical === null && nextAmMental === null) continue;
+
+    const prevTagTokens = new Set<string>();
+    const prevTagLabels = new Map<string, string>();
+    for (const rawTag of prevLog.contextTags) {
+      const trimmed = rawTag.trim();
+      const norm = normalizeContextTagToken(trimmed);
+      if (norm) {
+        prevTagTokens.add(norm);
+        if (!prevTagLabels.has(norm)) prevTagLabels.set(norm, trimmed);
+      }
+    }
+
+    lagAmPairs.push({
+      prevLog,
+      nextAmPhysical,
+      nextAmMental,
+      prevTagTokens,
+      prevTagLabels,
+    });
+  }
+
+  if (lagAmPairs.length >= 6) {
+    // Habits on day t -> day t+1 AM Physical/Mental
+    for (const habit of activeHabits) {
+      const createdDate = getLocalDateKey(new Date(habit.createdAt));
+      for (const targetPillar of nextDayAmTargets) {
+        const doneVals: number[] = [];
+        const skippedVals: number[] = [];
+
+        for (const pair of lagAmPairs) {
+          const outcome = targetPillar === 'physical' ? pair.nextAmPhysical : pair.nextAmMental;
+          if (outcome === null) continue;
+          if (pair.prevLog.completedHabitIds.includes(habit.id)) {
+            doneVals.push(outcome);
+          } else if (
+            hasDemoLogs ||
+            pair.prevLog.isDemo ||
+            compareDateKeys(pair.prevLog.date, createdDate) >= 0
+          ) {
+            skippedVals.push(outcome);
+          }
+        }
+
+        const stat = welchTwoSampleTest(doneVals, skippedVals);
+        if (stat.status !== 'ok' || Math.abs(stat.delta) < 0.35) continue;
+
+        const targetName = targetPillar === 'physical' ? 'Physical' : 'Mental';
+        const direction =
+          stat.delta > 0
+            ? `raises next-day morning ${targetName} by +${stat.delta.toFixed(1)} pts`
+            : `lowers next-day morning ${targetName} by ${stat.delta.toFixed(1)} pts`;
+
+        sleepToMorningBaselines.push({
+          id: `am-lag-habit-${habit.id}-${targetPillar}`,
+          kind: 'habit',
+          label: habit.label,
+          habitId: habit.id,
+          targetPillar,
+          delta: stat.delta,
+          meanPresent: stat.meanA,
+          meanAbsent: stat.meanB,
+          nPresent: stat.nA,
+          nAbsent: stat.nB,
+          pairs: stat.nA + stat.nB,
+          signalTier: stat.signalTier,
+          summary: `${habit.label} ${direction} (${stat.nA + stat.nB} next-morning pairs).`,
+        });
+      }
+    }
+
+    // Previous-day context tags (e.g., Poor Sleep, Late Night) -> day t+1 AM Physical/Mental
+    const allPrevTags = new Map<string, string>();
+    for (const pair of lagAmPairs) {
+      for (const [tok, lbl] of pair.prevTagLabels.entries()) {
+        if (!allPrevTags.has(tok)) allPrevTags.set(tok, lbl);
+      }
+    }
+
+    for (const [token, rawLabel] of allPrevTags.entries()) {
+      for (const targetPillar of nextDayAmTargets) {
+        const presentVals: number[] = [];
+        const absentVals: number[] = [];
+
+        for (const pair of lagAmPairs) {
+          const outcome = targetPillar === 'physical' ? pair.nextAmPhysical : pair.nextAmMental;
+          if (outcome === null) continue;
+          if (pair.prevTagTokens.has(token)) {
+            presentVals.push(outcome);
+          } else {
+            absentVals.push(outcome);
+          }
+        }
+
+        const stat = welchTwoSampleTest(presentVals, absentVals);
+        if (stat.status !== 'ok' || Math.abs(stat.delta) < 0.35) continue;
+
+        const targetName = targetPillar === 'physical' ? 'Physical' : 'Mental';
+        const displayLabel = rawLabel || formatSignalLabel(token);
+        const direction =
+          stat.delta < 0
+            ? `drops next-morning ${targetName} by ${stat.delta.toFixed(1)} pts`
+            : `lifts next-morning ${targetName} by +${stat.delta.toFixed(1)} pts`;
+
+        sleepToMorningBaselines.push({
+          id: `am-lag-tag-${token}-${targetPillar}`,
+          kind: 'tag',
+          label: displayLabel,
+          signalToken: token,
+          targetPillar,
+          delta: stat.delta,
+          meanPresent: stat.meanA,
+          meanAbsent: stat.meanB,
+          nPresent: stat.nA,
+          nAbsent: stat.nB,
+          pairs: stat.nA + stat.nB,
+          signalTier: stat.signalTier,
+          summary: `"${displayLabel}" ${direction} (${stat.nA + stat.nB} next-morning pairs).`,
+        });
+      }
+    }
+
+    sleepToMorningBaselines.sort((a, b) => {
+      const aSleepBoost = /(sleep|wind|night|rest|phone|screen)/i.test(a.label) ? 0.2 : 0;
+      const bSleepBoost = /(sleep|wind|night|rest|phone|screen)/i.test(b.label) ? 0.2 : 0;
+      return Math.abs(b.delta) + bSleepBoost - (Math.abs(a.delta) + aSleepBoost);
+    });
+  }
+
+  return {
+    pairedDaysCount,
+    unlocked,
+    avgOverallShift,
+    avgAmOverall,
+    avgPmOverall,
+    roughMorningCount,
+    habitTrajectoryLifters,
+    habitTrajectoryDrainers,
+    allHabitShifts,
+    roughMorningRescues,
+    sleepToMorningBaselines,
+  };
+}
+
 function getLogRetroOutcome(log: DailyLog, outcome: RetroOutcomeType): number | null {
   if (outcome === 'unstickWins') {
     return Number.isFinite(log.unstickWins) ? Math.max(0, Math.floor(log.unstickWins)) : 0;
+  }
+  if (outcome === 'withinDayShift') {
+    return getWithinDayShift(log, 'overall');
+  }
+  if (outcome === 'nextDayAmBaseline') {
+    return getSlotOverallScore(log, 'am');
   }
   return getLogMetricScore(log, outcome);
 }
@@ -1306,7 +1800,29 @@ export function runRetrospectiveSlice(
     let outcomeValue: number | null = null;
     let outcomeDateLabel = log.date;
 
-    if (config.lagDays === 0) {
+    if (config.outcome === 'nextDayAmBaseline') {
+      if (config.lagDays === 3) {
+        const forwardVals: number[] = [];
+        for (let d = 1; d <= 3; d += 1) {
+          const fwdLog = logsByDate.get(addCalendarDays(log.date, d));
+          if (!fwdLog) continue;
+          const v = getSlotOverallScore(fwdLog, 'am');
+          if (v !== null) forwardVals.push(v);
+        }
+        if (forwardVals.length > 0) {
+          outcomeValue = finiteRound(mean(forwardVals), 2);
+          outcomeDateLabel = `${log.date} (AM +1..3d)`;
+        }
+      } else {
+        // Next-Day AM Baseline (t+1) strictly inspects calendar day t+1's AM baseline
+        const nextDate = addCalendarDays(log.date, 1);
+        const nextLog = logsByDate.get(nextDate);
+        if (nextLog) {
+          outcomeValue = getSlotOverallScore(nextLog, 'am');
+          outcomeDateLabel = `${nextDate} (AM)`;
+        }
+      }
+    } else if (config.lagDays === 0) {
       outcomeValue = getLogRetroOutcome(log, config.outcome);
     } else if (config.lagDays === 1) {
       const nextDate = addCalendarDays(log.date, 1);

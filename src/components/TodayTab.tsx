@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Eye, FlaskConical, LifeBuoy, SlidersHorizontal, X } from 'lucide-react';
 import type { KeepsakeRecord } from '../db/keepsakes';
 import { formatBlockLabel } from '../engine/experiments';
+import {
+  hasAnyPillarLogged,
+  hasSlotAnyPillarLogged,
+  isValidPillarScore,
+} from '../engine/vitality';
 import type {
   CheckInPulseSignal,
+  CheckInSlot,
   CityGrowth,
   CompanionProfile,
   DailyLog,
@@ -29,6 +35,7 @@ interface TodayTabProps {
   isToughDay: boolean;
   log: DailyLog;
   selectedDate: string;
+  todayKey: string;
   habits: Habit[];
   vitality: RollingVitality;
   growth: CityGrowth;
@@ -39,7 +46,7 @@ interface TodayTabProps {
   unviewedTodayKeepsake: KeepsakeRecord | null;
   sandbox: TerrariumSandboxConfig;
   activeExperiment: Experiment | null;
-  onSetPillarScore: (pillar: Pillar, score: number | null) => Promise<void>;
+  onSetPillarScore: (pillar: Pillar, score: number | null, slot: CheckInSlot) => Promise<void>;
   onToggleHabit: (habitId: string) => Promise<void>;
   onAddHabit: (label: string, pillar: Pillar) => Promise<void>;
   onRenameHabit: (id: string, label: string) => Promise<void>;
@@ -86,12 +93,20 @@ const SANDBOX_WEATHERS: ReadonlyArray<{ id: SandboxWeatherPreset; label: string 
 const PILLARS: Pillar[] = ['physical', 'mental', 'spiritual'];
 const SCORES = [1, 2, 3, 4, 5] as const;
 
+function resolveDefaultSlot(dateKey: string, todayKey: string, log: DailyLog): CheckInSlot {
+  if (dateKey === todayKey) {
+    return new Date().getHours() < 14 ? 'am' : 'pm';
+  }
+  return hasSlotAnyPillarLogged(log.pm) ? 'pm' : 'am';
+}
+
 export function TodayTab({
   campName,
   companion,
   isToughDay,
   log,
   selectedDate,
+  todayKey,
   habits,
   vitality,
   growth,
@@ -115,6 +130,20 @@ export function TodayTab({
   onOpenHelper,
 }: TodayTabProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeSlot, setActiveSlot] = useState<CheckInSlot>(() =>
+    resolveDefaultSlot(selectedDate, todayKey, log)
+  );
+
+  // Smartly pick AM/PM when switching calendar dates
+  useEffect(() => {
+    setActiveSlot(resolveDefaultSlot(selectedDate, todayKey, log));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, todayKey]);
+
+  const hasExplicitSlots = hasSlotAnyPillarLogged(log.am) || hasSlotAnyPillarLogged(log.pm);
+  const isLegacySingleEntry = !hasExplicitSlots && hasAnyPillarLogged(log);
+  const amHasLogged = hasSlotAnyPillarLogged(log.am) || (isLegacySingleEntry && activeSlot === 'am');
+  const pmHasLogged = hasSlotAnyPillarLogged(log.pm) || (isLegacySingleEntry && activeSlot === 'pm');
 
   const activeHabits = habits.filter((h) => h.active);
   const completedSet = new Set(log.completedHabitIds);
@@ -282,11 +311,52 @@ export function TodayTab({
         data-tour="vitality-checkin"
         className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight">
-            Vitality Check-In
-          </h2>
-          <span className="text-xs text-neutral-400 font-mono tabular-nums">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight whitespace-nowrap">
+              Vitality Check-In
+            </h2>
+
+            {/* Sleek optional AM | PM tonal segmented toggle */}
+            <div
+              role="group"
+              aria-label="Check-in time of day"
+              data-testid="checkin-slot-toggle"
+              className="inline-flex items-center rounded-full bg-[#1E2421] p-0.5 shrink-0"
+            >
+              {(['am', 'pm'] as const).map((slotId) => {
+                const selected = activeSlot === slotId;
+                const hasData = slotId === 'am' ? amHasLogged : pmHasLogged;
+                return (
+                  <button
+                    key={slotId}
+                    type="button"
+                    aria-pressed={selected}
+                    data-testid={`checkin-slot-${slotId}`}
+                    onClick={() => setActiveSlot(slotId)}
+                    className={`inline-flex items-center gap-1 min-h-[26px] rounded-full px-2.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide transition-colors touch-manipulation ${
+                      selected
+                        ? 'bg-[#EFECE4] text-[#111412]'
+                        : 'text-neutral-400 hover:text-[#EFECE4]'
+                    }`}
+                  >
+                    <span>{slotId.toUpperCase()}</span>
+                    {hasData && (
+                      <span
+                        aria-hidden="true"
+                        data-testid={`checkin-slot-dot-${slotId}`}
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          selected ? 'bg-[#111412]' : 'bg-[#EFECE4]/75'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <span className="text-xs text-neutral-400 font-mono tabular-nums whitespace-nowrap shrink-0">
             {vitality.overall !== null
               ? `7d avg ${vitality.overall.toFixed(1)}`
               : 'Tap 1–5 to tune'}
@@ -296,8 +366,17 @@ export function TodayTab({
         <div className="space-y-4">
           {PILLARS.map((pillarId) => {
             const info = PILLAR_INFO[pillarId];
-            const currentScore = log[pillarId];
+            const amVal = isValidPillarScore(log.am?.[pillarId]) ? (log.am![pillarId] as number) : null;
+            const pmVal = isValidPillarScore(log.pm?.[pillarId]) ? (log.pm![pillarId] as number) : null;
+            const legacyFallback =
+              amVal === null && pmVal === null && isValidPillarScore(log[pillarId])
+                ? log[pillarId]
+                : null;
+            const currentScore =
+              activeSlot === 'am' ? (amVal ?? legacyFallback) : (pmVal ?? legacyFallback);
             const rollingAvg = vitality[pillarId];
+            const hasPair = amVal !== null && pmVal !== null;
+            const shift = hasPair ? pmVal - amVal : null;
 
             return (
               <div key={pillarId} className="space-y-2">
@@ -313,7 +392,7 @@ export function TodayTab({
                   </div>
                   <span
                     data-testid={`rolling-avg-${pillarId}`}
-                    className={`font-mono text-xs tabular-nums ${
+                    className={`font-mono text-xs tabular-nums shrink-0 ${
                       rollingAvg !== null ? 'text-neutral-300 font-medium' : 'text-neutral-500'
                     }`}
                   >
@@ -324,7 +403,7 @@ export function TodayTab({
                 <div
                   className="grid grid-cols-5 gap-2"
                   role="group"
-                  aria-label={`${info.label} rating`}
+                  aria-label={`${info.label} ${activeSlot.toUpperCase()} rating`}
                 >
                   {SCORES.map((value) => {
                     const isSelected = currentScore === value;
@@ -333,9 +412,9 @@ export function TodayTab({
                         key={value}
                         type="button"
                         aria-pressed={isSelected}
-                        aria-label={`${info.label} score ${value}`}
+                        aria-label={`${info.label} ${activeSlot.toUpperCase()} score ${value}`}
                         onClick={() =>
-                          void onSetPillarScore(pillarId, isSelected ? null : value)
+                          void onSetPillarScore(pillarId, isSelected ? null : value, activeSlot)
                         }
                         className={`min-h-[44px] rounded-2xl text-sm font-mono tabular-nums transition-all duration-150 active:scale-95 touch-manipulation ${
                           isSelected
@@ -348,6 +427,21 @@ export function TodayTab({
                     );
                   })}
                 </div>
+
+                {/* Quiet monochrome within-day shift readout when both AM and PM are logged */}
+                {hasPair && shift !== null && (
+                  <p
+                    data-testid={`pillar-shift-${pillarId}`}
+                    className="font-mono text-[11px] tabular-nums text-neutral-400 flex items-center justify-between px-0.5"
+                  >
+                    <span>
+                      AM {amVal} → PM {pmVal}
+                    </span>
+                    <span className={shift !== 0 ? 'text-[#EFECE4] font-medium' : 'text-neutral-400'}>
+                      {shift > 0 ? `▲ +${shift}` : shift < 0 ? `▼ ${shift}` : 'Steady'}
+                    </span>
+                  </p>
+                )}
               </div>
             );
           })}

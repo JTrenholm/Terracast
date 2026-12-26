@@ -9,6 +9,7 @@ import {
 import {
   computeFullHabitROIMatrix,
   computeNextDayLagSignals,
+  computeWithinDayShiftInsights,
   getLogMetricScore,
   mean,
   welchTwoSampleTest,
@@ -17,6 +18,7 @@ import {
   type PillarLagFinding,
   type SignalTier,
   type TargetMetric,
+  type WithinDayShiftInsights,
 } from './analytics';
 import { mineJournalAndContextSignals, type TextMiningResult } from './textMiner';
 import { hasAnyPillarLogged, isValidPillarScore } from './vitality';
@@ -26,7 +28,10 @@ export type PlaybookCategory =
   | 'High-ROI Lever'
   | 'Weekly Dip'
   | 'Synergy'
-  | 'Journal Drainer';
+  | 'Journal Drainer'
+  | 'Day Rescue'
+  | 'Trajectory'
+  | 'Morning Recovery';
 
 export interface TrialPrefillConfig {
   title: string;
@@ -586,6 +591,11 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
   const synergies = computeHabitSynergies(allLogs, habits);
   const mined = input.minedSignals ?? mineJournalAndContextSignals(allLogs, journalsByDate);
   const roiMatrix = computeFullHabitROIMatrix(allLogs, habits);
+  const withinDayShifts: WithinDayShiftInsights = computeWithinDayShiftInsights(
+    allLogs,
+    habits,
+    Array.from(journalsByDate.values())
+  );
 
   // Compute 7-day compliance rate per habit for room_to_improve weighting
   const last7Dates = getLastNCalendarDays(todayKey, 7);
@@ -793,6 +803,134 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
         signalToken: topDrainer.token,
       },
     });
+  }
+
+  // 6. Within-Day Shift Candidates (only when >= 4 paired AM/PM days exist)
+  if (withinDayShifts.unlocked) {
+    // 6a. Rough-Morning Rescue Finder
+    const topRescue = withinDayShifts.roughMorningRescues[0];
+    if (topRescue) {
+      const rescueConfidence: 'Clear Signal' | 'Early Pattern' =
+        topRescue.nRoughPresent >= 4 && topRescue.meanRescueShift >= 1.0
+          ? 'Clear Signal'
+          : 'Early Pattern';
+      const rescueAction: PlaybookAction =
+        topRescue.kind === 'habit' && topRescue.pillar
+          ? {
+              type: 'launch_trial',
+              label: 'Test Rescue Habit',
+              prefill: {
+                title: `${topRescue.label} Rescue`,
+                hypothesis: `Using ${topRescue.label} on rough mornings lifts PM scores by +${topRescue.meanRescueShift.toFixed(1)} pts.`,
+                targetPillar: topRescue.pillar,
+                durationDays: 14,
+                template: 'ab_switchback',
+              },
+            }
+          : {
+              type: 'inspect_evidence',
+              label: 'Inspect Rescue Days',
+              signalToken: topRescue.signalToken ?? topRescue.label.toLowerCase(),
+            };
+
+      candidates.push({
+        id: `playbook-rescue-${topRescue.id}`,
+        category: 'Day Rescue',
+        confidence: rescueConfidence,
+        sampleLabel: `${topRescue.nRoughPresent} rough AMs`,
+        headline: topRescue.summary,
+        nextMove:
+          topRescue.kind === 'habit'
+            ? `Next time morning check-in starts at 2 or below, reach for ${topRescue.label} early to turn the day around.`
+            : `Keep "${topRescue.label}" in your back pocket whenever a morning starts low.`,
+        leverageScore: finiteRound(
+          topRescue.meanRescueShift * (rescueConfidence === 'Clear Signal' ? 1.25 : 0.95),
+          3
+        ),
+        subjectKey:
+          topRescue.kind === 'habit' && topRescue.habitId
+            ? `rescue:${topRescue.habitId}`
+            : `rescue-tag:${topRescue.signalToken ?? topRescue.id}`,
+        action: rescueAction,
+      });
+    }
+
+    // 6b. Top Habit Trajectory Lift (PM - AM shift)
+    const topTrajectory = withinDayShifts.habitTrajectoryLifters[0];
+    if (topTrajectory && topTrajectory.signalTier !== 'noise_or_flat') {
+      const { room } = roomToImproveForHabit(topTrajectory.habitId);
+      candidates.push({
+        id: `playbook-trajectory-${topTrajectory.habitId}`,
+        category: 'Trajectory',
+        confidence: formatConfidence(topTrajectory.signalTier),
+        sampleLabel: `${topTrajectory.nDone}d vs ${topTrajectory.nSkipped}d paired`,
+        headline: `${topTrajectory.habitLabel} shifts your day ▲ +${topTrajectory.deltaShift.toFixed(1)} pts from morning to evening.`,
+        nextMove: `Days with ${topTrajectory.habitLabel} average ${topTrajectory.meanShiftDone >= 0 ? '+' : ''}${topTrajectory.meanShiftDone.toFixed(1)} AM→PM vs ${topTrajectory.meanShiftSkipped >= 0 ? '+' : ''}${topTrajectory.meanShiftSkipped.toFixed(1)} when skipped.`,
+        leverageScore: finiteRound(
+          topTrajectory.deltaShift * room * tierMultiplier(topTrajectory.signalTier) * 1.05,
+          3
+        ),
+        subjectKey: `trajectory:${topTrajectory.habitId}`,
+        action: {
+          type: 'launch_trial',
+          label: 'Run 14d Shift Trial',
+          prefill: {
+            title: `${topTrajectory.habitLabel} Shift`,
+            hypothesis: `Doing ${topTrajectory.habitLabel} improves within-day AM→PM trajectory by ~+${topTrajectory.deltaShift.toFixed(1)} pts.`,
+            targetPillar: topTrajectory.pillar,
+            durationDays: 14,
+            template: 'ab_switchback',
+          },
+        },
+      });
+    }
+
+    // 6c. Pure Sleep-to-Morning Baseline (Lag +1 AM)
+    const topMorning = withinDayShifts.sleepToMorningBaselines.find(
+      (b) => b.signalTier !== 'noise_or_flat'
+    );
+    if (topMorning) {
+      const sleepRelated = isSleepOrPhoneRelated(topMorning.label);
+      const morningAction: PlaybookAction = sleepRelated
+        ? {
+            type: 'open_sleep_settings',
+            label: 'Adjust Sleep Cutoff',
+          }
+        : topMorning.kind === 'habit'
+          ? {
+              type: 'launch_trial',
+              label: 'Test Morning Lift',
+              prefill: {
+                title: `${topMorning.label} → AM`,
+                hypothesis: `${topMorning.label} changes next-day morning ${topMorning.targetPillar} baseline.`,
+                targetPillar: topMorning.targetPillar,
+                durationDays: 14,
+                template: 'ab_switchback',
+              },
+            }
+          : {
+              type: 'inspect_evidence',
+              label: 'Inspect Morning Days',
+              signalToken: topMorning.signalToken ?? topMorning.label.toLowerCase(),
+            };
+
+      candidates.push({
+        id: `playbook-morning-${topMorning.id}`,
+        category: 'Morning Recovery',
+        confidence: formatConfidence(topMorning.signalTier),
+        sampleLabel: `${topMorning.pairs} AM pairs`,
+        headline: topMorning.summary,
+        nextMove: sleepRelated
+          ? 'Guard tonight’s wind-down window—your morning baseline captures recovery cleanly before daytime noise kicks in.'
+          : `Track "${topMorning.label}" alongside morning check-ins to protect tomorrow’s baseline.`,
+        leverageScore: finiteRound(
+          Math.abs(topMorning.delta) * tierMultiplier(topMorning.signalTier) * 1.05,
+          3
+        ),
+        subjectKey: `morning:${topMorning.habitId ?? topMorning.signalToken ?? topMorning.id}`,
+        action: morningAction,
+      });
+    }
   }
 
   // Sort by practical leverage descending, deduplicate by subjectKey, and take up to 4 cards

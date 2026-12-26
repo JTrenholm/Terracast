@@ -61,11 +61,11 @@ test('buildTidyCsv sorts chronologically, uses tidy habit slugs, and emits zero 
   const lines = csv.split('\r\n');
   assert.equal(
     lines[0],
-    'date,physical,mental,spiritual,overall,unstick_wins,habit_sleep_window,habit_move_train,context_tags,journal_word_count,has_journal'
+    'date,physical,mental,spiritual,overall,unstick_wins,habit_sleep_window,habit_move_train,context_tags,journal_word_count,has_journal,am_physical,am_mental,am_spiritual,pm_physical,pm_mental,pm_spiritual,shift_physical,shift_mental,shift_spiritual'
   );
   // Chronological order: 2026-12-01 first, 2026-12-03 second
-  assert.ok(lines[1].startsWith('2026-12-01,,,,,0,0,0,,0,0'));
-  assert.equal(lines[2], '2026-12-03,4,,5,4.50,1,1,0,Rested; Outdoors,5,1');
+  assert.ok(lines[1].startsWith('2026-12-01,,,,,0,0,0,,0,0,,,,,,,,,'));
+  assert.equal(lines[2], '2026-12-03,4,,5,4.50,1,1,0,Rested; Outdoors,5,1,,,,,,,,,');
 });
 
 test('buildJsonBackup and parseAndValidateJsonBackup round-trip validly and reject corrupt input', () => {

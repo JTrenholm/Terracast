@@ -80,6 +80,15 @@ export function buildTidyCsv(
     'context_tags',
     'journal_word_count',
     'has_journal',
+    'am_physical',
+    'am_mental',
+    'am_spiritual',
+    'pm_physical',
+    'pm_mental',
+    'pm_spiritual',
+    'shift_physical',
+    'shift_mental',
+    'shift_spiritual',
   ];
 
   const rows: string[] = [headers.map(escapeCsvCell).join(',')];
@@ -97,6 +106,18 @@ export function buildTidyCsv(
       validScores.length > 0
         ? (validScores.reduce((acc, v) => acc + v, 0) / validScores.length).toFixed(2)
         : '';
+
+    const amPhys = log && isValidPillarScore(log.am?.physical) ? log.am!.physical! : null;
+    const amMent = log && isValidPillarScore(log.am?.mental) ? log.am!.mental! : null;
+    const amSpir = log && isValidPillarScore(log.am?.spiritual) ? log.am!.spiritual! : null;
+
+    const pmPhys = log && isValidPillarScore(log.pm?.physical) ? log.pm!.physical! : null;
+    const pmMent = log && isValidPillarScore(log.pm?.mental) ? log.pm!.mental! : null;
+    const pmSpir = log && isValidPillarScore(log.pm?.spiritual) ? log.pm!.spiritual! : null;
+
+    const shiftPhys = amPhys !== null && pmPhys !== null ? Number((pmPhys - amPhys).toFixed(2)) : '';
+    const shiftMent = amMent !== null && pmMent !== null ? Number((pmMent - amMent).toFixed(2)) : '';
+    const shiftSpir = amSpir !== null && pmSpir !== null ? Number((pmSpir - amSpir).toFixed(2)) : '';
 
     const unstickWins =
       log && Number.isFinite(log.unstickWins) ? Math.max(0, Math.floor(log.unstickWins)) : 0;
@@ -119,6 +140,15 @@ export function buildTidyCsv(
       contextTags,
       wordCount,
       hasJournal,
+      amPhys ?? '',
+      amMent ?? '',
+      amSpir ?? '',
+      pmPhys ?? '',
+      pmMent ?? '',
+      pmSpir ?? '',
+      shiftPhys,
+      shiftMent,
+      shiftSpir,
     ];
 
     rows.push(rowCells.map(escapeCsvCell).join(','));

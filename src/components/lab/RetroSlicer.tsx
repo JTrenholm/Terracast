@@ -33,6 +33,8 @@ const OUTCOME_OPTIONS: ReadonlyArray<{ id: RetroOutcomeType; label: string }> = 
   { id: 'mental', label: 'Mental (M)' },
   { id: 'spiritual', label: 'Spiritual (S)' },
   { id: 'overall', label: 'Overall Vitality' },
+  { id: 'withinDayShift', label: 'Within-Day Shift (PM − AM)' },
+  { id: 'nextDayAmBaseline', label: 'Next-Day AM Baseline (t+1)' },
   { id: 'unstickWins', label: 'Unstick Wins' },
 ];
 
@@ -75,9 +77,10 @@ function StripPlotSvg({
   outcome: RetroOutcomeType;
 }) {
   const allVals = [...pointsA.map((p) => p.value), ...pointsB.map((p) => p.value)];
-  const isVitality = outcome !== 'unstickWins';
-  const minDomain = isVitality ? 1 : 0;
-  const maxDomain = isVitality ? 5 : Math.max(2, ...allVals, 1);
+  const isShift = outcome === 'withinDayShift';
+  const isUnstick = outcome === 'unstickWins';
+  const minDomain = isShift ? -4 : isUnstick ? 0 : 1;
+  const maxDomain = isShift ? 4 : isUnstick ? Math.max(2, ...allVals, 1) : 5;
 
   const w = 360;
   const h = 148;
@@ -90,7 +93,11 @@ function StripPlotSvg({
 
   const trackAY = 46;
   const trackBY = 102;
-  const ticks = isVitality ? [1, 2, 3, 4, 5] : [0, Math.ceil(maxDomain / 2), maxDomain];
+  const ticks = isShift
+    ? [-4, -2, 0, 2, 4]
+    : isUnstick
+      ? [0, Math.ceil(maxDomain / 2), maxDomain]
+      : [1, 2, 3, 4, 5];
 
   return (
     <svg
@@ -103,6 +110,7 @@ function StripPlotSvg({
       {/* Vertical scale grid lines */}
       {ticks.map((t) => {
         const x = toX(t);
+        const isZeroAnchor = isShift && t === 0;
         return (
           <g key={t}>
             <line
@@ -110,19 +118,19 @@ function StripPlotSvg({
               x2={x}
               y1={16}
               y2={126}
-              stroke="#1E232D"
-              strokeWidth="1"
-              strokeDasharray="2 3"
+              stroke={isZeroAnchor ? '#475569' : '#1E232D'}
+              strokeWidth={isZeroAnchor ? '1.3' : '1'}
+              strokeDasharray={isZeroAnchor ? undefined : '2 3'}
             />
             <text
               x={x}
               y={140}
               textAnchor="middle"
-              fill="#94A3B8"
+              fill={isZeroAnchor ? '#E2E8F0' : '#94A3B8'}
               fontSize="9"
               fontFamily="ui-monospace, SFMono-Regular, monospace"
             >
-              {t}
+              {isShift && t > 0 ? `+${t}` : t}
             </text>
           </g>
         );
@@ -636,7 +644,11 @@ export function RetroSlicer({
                     <span className="text-[#F8FAFC] font-semibold">
                       {outcome === 'unstickWins'
                         ? `${pt.value} wins`
-                        : `val ${pt.value.toFixed(pt.value % 1 === 0 ? 0 : 2)}`}
+                        : outcome === 'withinDayShift'
+                          ? `${pt.value > 0 ? '+' : ''}${pt.value.toFixed(pt.value % 1 === 0 ? 0 : 2)} shift`
+                          : outcome === 'nextDayAmBaseline'
+                            ? `AM ${pt.value.toFixed(pt.value % 1 === 0 ? 0 : 2)}`
+                            : `val ${pt.value.toFixed(pt.value % 1 === 0 ? 0 : 2)}`}
                     </span>
                   </div>
                   <p className="text-xs text-[#94A3B8] leading-snug">{pt.snippet}</p>

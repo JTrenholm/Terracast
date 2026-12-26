@@ -60,18 +60,22 @@ import {
 } from './engine/diagnostics';
 import { generateDemoDataset } from './engine/seeder';
 import {
+  applySlotScoreToDailyLog,
   computeCityGrowth,
   computeDecayAndRestoration,
   computeRollingVitality,
   computeTerrariumEvolution,
   deriveSeason,
   deriveWeatherState,
+  hasAmPillarLogged,
   hasAnyPillarLogged,
   hasJournalContent,
+  hasPmPillarLogged,
   isToughDayLog,
 } from './engine/vitality';
 import type {
   CheckInPulseSignal,
+  CheckInSlot,
   DailyLog,
   Experiment,
   Habit,
@@ -383,8 +387,8 @@ export default function App() {
     [selectedDate, updateLogForDate]
   );
 
-  const emitCheckInPulse = useCallback((pillar: Pillar) => {
-    setCheckInPulse((prev) => ({ pillar, seq: (prev?.seq ?? 0) + 1 }));
+  const emitCheckInPulse = useCallback((pillar: Pillar, slot?: CheckInSlot) => {
+    setCheckInPulse((prev) => ({ pillar, slot, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
   const awardBondPoints = useCallback((delta: number) => {
@@ -490,23 +494,24 @@ export default function App() {
   );
 
   const handleSetPillarScore = useCallback(
-    async (pillar: Pillar, score: number | null) => {
+    async (pillar: Pillar, score: number | null, slot: CheckInSlot) => {
       const priorDecay = computeDecayAndRestoration(
         logsByDateRef.current,
         journalsByDateRef.current,
         selectedDate
       );
-      const prevScore = logsByDateRef.current.get(selectedDate)?.[pillar] ?? null;
+      const existing = logsByDateRef.current.get(selectedDate);
+      const prevSlotScore = existing?.[slot]?.[pillar] ?? null;
+      const prevTopScore = existing?.[pillar] ?? null;
       if (score !== null) {
-        emitCheckInPulse(pillar);
+        emitCheckInPulse(pillar, slot);
       }
-      await updateCurrentLog((prev) => ({
-        ...prev,
-        [pillar]: score,
-      }));
+      await updateCurrentLog((prev) => applySlotScoreToDailyLog(prev, slot, pillar, score));
       if (score !== null) {
-        if (prevScore === null) {
+        if (prevSlotScore === null && prevTopScore === null) {
           awardBondPoints(2);
+        } else if (prevSlotScore === null) {
+          awardBondPoints(1);
         }
         maybeUnlockKeepsakeForDate(selectedDate, 'checkin', priorDecay);
       }
@@ -568,6 +573,8 @@ export default function App() {
     const currentTodayKey = getLocalDateKey(now);
     const todayLog = logsByDateRef.current.get(currentTodayKey);
     const todayHasVitalsLogged = todayLog ? hasAnyPillarLogged(todayLog) : false;
+    const todayHasAmLogged = hasAmPillarLogged(todayLog);
+    const todayHasPmLogged = hasPmPillarLogged(todayLog);
 
     const firedMap = loadFiredNudgesMap(currentTodayKey);
     const snoozes = loadSnoozedNudges();
@@ -578,6 +585,8 @@ export default function App() {
       now,
       todayKey: currentTodayKey,
       todayHasVitalsLogged,
+      todayHasAmLogged,
+      todayHasPmLogged,
       firedMap,
       snoozes,
       sessionOpenMinutes,
@@ -1023,11 +1032,11 @@ export default function App() {
 
   const handleSetTodayPillarScore = useCallback(
     async (pillar: Pillar, score: number | null) => {
+      const slot: CheckInSlot = new Date().getHours() < 14 ? 'am' : 'pm';
       const prevScore = logsByDateRef.current.get(todayKey)?.[pillar] ?? null;
-      await updateLogForDate(todayKey, (prev) => ({
-        ...prev,
-        [pillar]: score,
-      }));
+      await updateLogForDate(todayKey, (prev) =>
+        applySlotScoreToDailyLog(prev, slot, pillar, score)
+      );
       if (score !== null && prevScore === null) {
         awardBondPoints(2);
       }
@@ -1203,6 +1212,7 @@ export default function App() {
                   isToughDay={displayIsToughDay}
                   log={selectedLog}
                   selectedDate={selectedDate}
+                  todayKey={todayKey}
                   habits={habits}
                   vitality={rollingVitality}
                   growth={displayGrowth}

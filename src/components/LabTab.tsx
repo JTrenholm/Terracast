@@ -15,6 +15,7 @@ import {
   computeHabitROI,
   computeNextDayLagSignals,
   computeWeeklyBrief,
+  computeWithinDayShiftInsights,
   type LagFinding,
   type SignalTier,
   type TargetMetric,
@@ -256,6 +257,11 @@ export function LabTab({
   const minedSignals = useMemo(
     () => mineJournalAndContextSignals(allLogs, journalsByDate),
     [allLogs, journalsByDate]
+  );
+
+  const withinDayShifts = useMemo(
+    () => computeWithinDayShiftInsights(allLogs, habits, allJournals),
+    [allLogs, habits, allJournals]
   );
 
   const actionPlaybook = useMemo(
@@ -705,6 +711,162 @@ export function LabTab({
         playbook={actionPlaybook}
         onTriggerAction={handleTriggerPlaybookAction}
       />
+
+      {/* v1.0.4 — Within-Day Trajectory (AM -> PM), shown only when >= 4 paired days exist */}
+      {withinDayShifts.unlocked && (
+        <section
+          aria-label="Within-Day Trajectory AM to PM"
+          data-testid="within-day-trajectory-card"
+          className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
+        >
+          <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.07]">
+            <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
+              Within-Day Trajectory (AM → PM)
+            </h2>
+            <span className="font-mono text-[11px] tabular-nums text-slate-400">
+              {withinDayShifts.pairedDaysCount} paired days
+            </span>
+          </div>
+
+          {/* Summary baseline bar */}
+          <div className="grid grid-cols-3 divide-x divide-white/[0.07] border-b border-white/[0.07] font-mono tabular-nums">
+            <div className="px-3.5 py-2.5">
+              <p className="text-[10px] text-slate-400">Avg AM</p>
+              <p className="mt-0.5 text-base font-semibold text-[#E2E8F0]">
+                {withinDayShifts.avgAmOverall !== null
+                  ? withinDayShifts.avgAmOverall.toFixed(2)
+                  : '—'}
+              </p>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <p className="text-[10px] text-slate-400">Avg PM</p>
+              <p className="mt-0.5 text-base font-semibold text-[#F8FAFC]">
+                {withinDayShifts.avgPmOverall !== null
+                  ? withinDayShifts.avgPmOverall.toFixed(2)
+                  : '—'}
+              </p>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <p className="text-[10px] text-slate-400">Avg Shift</p>
+              <p className="mt-0.5 text-base font-semibold text-[#F8FAFC]">
+                {withinDayShifts.avgOverallShift !== null
+                  ? withinDayShifts.avgOverallShift > 0.04
+                    ? `▲ +${withinDayShifts.avgOverallShift.toFixed(2)}`
+                    : withinDayShifts.avgOverallShift < -0.04
+                      ? `▼ ${withinDayShifts.avgOverallShift.toFixed(2)}`
+                      : 'Steady'
+                  : '—'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 space-y-3">
+            {/* Habit trajectory lifters & drainers */}
+            {(withinDayShifts.habitTrajectoryLifters.length > 0 ||
+              withinDayShifts.habitTrajectoryDrainers.length > 0) ? (
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium text-slate-400">
+                  Habit impact on AM → PM shift
+                </p>
+                <div className="space-y-1.5">
+                  {withinDayShifts.habitTrajectoryLifters.slice(0, 3).map((item) => (
+                    <div
+                      key={`lift-${item.habitId}`}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#0C0E12] px-3 py-2"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <LabPillarTag pillar={item.pillar} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-[#F1F5F9] truncate">
+                            {item.habitLabel}
+                          </p>
+                          <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                            done {item.meanShiftDone >= 0 ? '+' : ''}
+                            {item.meanShiftDone.toFixed(1)} vs skip{' '}
+                            {item.meanShiftSkipped >= 0 ? '+' : ''}
+                            {item.meanShiftSkipped.toFixed(1)} · {item.nDone}d/{item.nSkipped}d
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#F8FAFC] whitespace-nowrap">
+                        ▲ +{item.deltaShift.toFixed(1)} shift
+                      </span>
+                    </div>
+                  ))}
+
+                  {withinDayShifts.habitTrajectoryDrainers.slice(0, 2).map((item) => (
+                    <div
+                      key={`drain-${item.habitId}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.12] bg-[#0C0E12] px-3 py-2"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <LabPillarTag pillar={item.pillar} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-slate-300 truncate">
+                            {item.habitLabel}
+                          </p>
+                          <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                            done {item.meanShiftDone >= 0 ? '+' : ''}
+                            {item.meanShiftDone.toFixed(1)} vs skip{' '}
+                            {item.meanShiftSkipped >= 0 ? '+' : ''}
+                            {item.meanShiftSkipped.toFixed(1)} · {item.nDone}d/{item.nSkipped}d
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-300 whitespace-nowrap">
+                        ▼ {item.deltaShift.toFixed(1)} shift
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-slate-400">
+                Keep logging paired morning &amp; evening check-ins—habit shift differences will appear once both Done and Skipped samples reach n ≥ 3.
+              </p>
+            )}
+
+            {/* Top Rough-Morning Rescue & Pure Sleep-to-Morning Baseline callouts */}
+            {(withinDayShifts.roughMorningRescues[0] ||
+              withinDayShifts.sleepToMorningBaselines[0]) && (
+              <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                {withinDayShifts.roughMorningRescues[0] && (
+                  <div className="rounded-xl bg-[#0C0E12] px-3 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                        Rough-Morning Rescue
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold tabular-nums text-[#F8FAFC]">
+                        ▲ +{withinDayShifts.roughMorningRescues[0].meanRescueShift.toFixed(1)} PM
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-300">
+                      {withinDayShifts.roughMorningRescues[0].summary}
+                    </p>
+                  </div>
+                )}
+
+                {withinDayShifts.sleepToMorningBaselines[0] && (
+                  <div className="rounded-xl bg-[#0C0E12] px-3 py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Next-Morning Baseline (Lag +1 AM)
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold tabular-nums text-[#F8FAFC]">
+                        {withinDayShifts.sleepToMorningBaselines[0].delta >= 0 ? '▲ +' : '▼ '}
+                        {withinDayShifts.sleepToMorningBaselines[0].delta.toFixed(1)} AM
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-300">
+                      {withinDayShifts.sleepToMorningBaselines[0].summary}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Section 1 — Weekly Run & One-Lever Brief */}
       <section

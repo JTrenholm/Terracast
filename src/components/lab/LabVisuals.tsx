@@ -855,6 +855,12 @@ function categoryCode(category: PlaybookCategory): string {
       return 'Synergy';
     case 'Journal Drainer':
       return 'Journal Drainer';
+    case 'Day Rescue':
+      return 'Day Rescue';
+    case 'Trajectory':
+      return 'Trajectory';
+    case 'Morning Recovery':
+      return 'Morning Recovery';
   }
 }
 

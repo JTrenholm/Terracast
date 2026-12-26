@@ -254,6 +254,8 @@ export interface EvaluateRemindersInput {
   now: Date;
   todayKey: string;
   todayHasVitalsLogged: boolean;
+  todayHasAmLogged?: boolean;
+  todayHasPmLogged?: boolean;
   firedMap: Record<string, number>;
   snoozes: readonly SnoozedNudge[];
   sessionOpenMinutes?: number;
@@ -281,10 +283,15 @@ export function evaluateDueReminders(
     now,
     todayKey,
     todayHasVitalsLogged,
+    todayHasAmLogged,
+    todayHasPmLogged,
     firedMap,
     snoozes,
     sessionOpenMinutes = 0,
   } = input;
+
+  const amLogged = todayHasAmLogged ?? todayHasVitalsLogged;
+  const pmLogged = todayHasPmLogged ?? todayHasVitalsLogged;
 
   const dueEvents: FiredNudgeEvent[] = [];
   const newlyMarkedKeys: string[] = [];
@@ -367,9 +374,16 @@ export function evaluateDueReminders(
     ) {
       newlyMarkedKeys.push(mainKey);
 
-      // Smart Suppression: skip check-in nudges if user already logged any P/M/S today
-      if (isCheckIn && settings.smartSkipCheckInIfLogged && todayHasVitalsLogged) {
-        continue;
+      // Slot-Aware Smart Suppression:
+      // - morning_checkin skips only if AM check-in is already logged today
+      // - evening_checkin skips only if PM check-in is already logged today (so logging AM never mutes evening)
+      if (isCheckIn && settings.smartSkipCheckInIfLogged) {
+        if (rule.kind === 'morning_checkin' && amLogged) {
+          continue;
+        }
+        if (rule.kind === 'evening_checkin' && pmLogged) {
+          continue;
+        }
       }
 
       const copy = getReminderCopy(rule, settings.tone, 'main');

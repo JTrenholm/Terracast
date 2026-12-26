@@ -1,12 +1,23 @@
 export type Pillar = 'physical' | 'mental' | 'spiritual';
 
+export type CheckInSlot = 'am' | 'pm';
+
+export interface DailyCheckInSlot {
+  physical?: number | null;
+  mental?: number | null;
+  spiritual?: number | null;
+  updatedAt?: number;
+}
+
 export type TabId = 'today' | 'journal' | 'compass' | 'lab';
 
 export interface DailyLog {
   date: string; // Local YYYY-MM-DD
-  physical: number | null; // 1..5 or null
+  physical: number | null; // 1..5 or null (auto-derived from am/pm when present)
   mental: number | null; // 1..5 or null
   spiritual: number | null; // 1..5 or null
+  am?: DailyCheckInSlot;
+  pm?: DailyCheckInSlot;
   completedHabitIds: string[];
   contextTags: string[];
   unstickWins: number;
@@ -155,6 +166,7 @@ export interface TerrariumEvolution {
 export interface CheckInPulseSignal {
   pillar: Pillar;
   seq: number;
+  slot?: CheckInSlot;
 }
 
 export type SandboxTierPreset = 'tier0' | 'tier2' | 'tier4' | 'tier5' | 'evergreen3';

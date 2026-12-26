@@ -8,31 +8,31 @@ import type {
   WeatherState,
 } from '../types/models';
 
-export const TERRARIUM_W = 160;
-export const TERRARIUM_H = 104;
+export const TERRARIUM_W = 240;
+export const TERRARIUM_H = 156;
 
-// Glass dome geometry inside the 160x104 logical pixel grid
-export const DOME_CX = 80;
-export const DOME_RX = 57;
-export const DOME_ARCH_CY = 46;
-export const DOME_ARCH_RY = 37;
-export const DOME_BASE_Y = 85;
+// Glass cloche dome geometry inside the 240x156 logical pixel grid
+export const DOME_CX = 120;
+export const DOME_RX = 88;
+export const DOME_ARCH_CY = 66;
+export const DOME_ARCH_RY = 53; // Top of dome arch at y = 13; finial sits y = 3..13
+export const DOME_BASE_Y = 130; // Beveled dark timber shelf sits y = 130..155
 
-// Landmark anchors in logical pixel coordinates
+// Landmark anchors in 240x156 logical pixel coordinates
 export const LANDMARKS = {
-  walkMinX: 33,
-  walkMaxX: 126,
-  greenhouseDoorX: 37,
-  tentFlapX: 50,
-  campfireX: 60,
-  watchtowerX: 62,
-  cabinAwningX: 73,
-  cabinDoorX: 79,
-  cabinRightAwningX: 85,
-  bridgeStartX: 96,
-  bridgeEndX: 110,
-  pondCenterX: 103,
-  windmillX: 118,
+  walkMinX: 46,
+  walkMaxX: 194,
+  greenhouseDoorX: 56,
+  tentFlapX: 76,
+  campfireX: 93,
+  watchtowerX: 96,
+  cabinAwningX: 111,
+  cabinDoorX: 121,
+  cabinRightAwningX: 133,
+  bridgeStartX: 145,
+  bridgeEndX: 169,
+  pondCenterX: 157,
+  windmillX: 180,
 } as const;
 
 export interface PuddleBasin {
@@ -47,9 +47,9 @@ export interface PuddleBasin {
  * with standing water as groundMoisture rises and shrink as it dries.
  */
 export const PUDDLE_BASINS: readonly PuddleBasin[] = [
-  { id: 'puddle-greenhouse', x: 42, maxHalfW: 4, label: 'by the greenhouse' },
-  { id: 'puddle-clearing', x: 67, maxHalfW: 4, label: 'along the cobblestone path' },
-  { id: 'puddle-cabin', x: 88, maxHalfW: 4, label: 'past the cabin' },
+  { id: 'puddle-greenhouse', x: 64, maxHalfW: 6, label: 'by the greenhouse' },
+  { id: 'puddle-clearing', x: 102, maxHalfW: 7, label: 'along the cobblestone path' },
+  { id: 'puddle-cabin', x: 136, maxHalfW: 6, label: 'past the cabin' },
 ] as const;
 
 export function getPuddleHalfWidth(basin: PuddleBasin, moisture: number): number {
@@ -79,29 +79,31 @@ export function getDomeHalfWidthAtY(y: number): number {
 }
 
 /**
- * Terrain surface contour inside the glass jar (y coordinate of top moss pixel).
+ * Terrain surface contour inside the glass dome (y coordinate of top moss pixel).
+ * Raised to ~64% down the 156px canvas (y ≈ 95..104) so the living camp fills
+ * the heart of the cloche while leaving rich stratified soil & pebbles below.
  */
 export function getGroundY(x: number): number {
   const norm = (x - DOME_CX) / DOME_RX;
-  const leftHill = Math.exp(-Math.pow((x - 42) / 22, 2)) * 3.5;
-  const centerHill = Math.exp(-Math.pow((x - 76) / 20, 2)) * 4.5;
-  const pondDip = Math.exp(-Math.pow((x - 103) / 10, 2)) * -2.2;
-  const rightHill = Math.exp(-Math.pow((x - 122) / 16, 2)) * 3.8;
-  const edgeCurve = Math.min(2, norm * norm * 1.8);
-  return Math.round(70 - leftHill - centerHill - pondDip - rightHill + edgeCurve);
+  const leftHill = Math.exp(-Math.pow((x - 62) / 30, 2)) * 4.8;
+  const centerHill = Math.exp(-Math.pow((x - 115) / 28, 2)) * 5.8;
+  const pondDip = Math.exp(-Math.pow((x - 157) / 14, 2)) * -3.4;
+  const rightHill = Math.exp(-Math.pow((x - 183) / 22, 2)) * 5.2;
+  const edgeCurve = Math.min(3.5, norm * norm * 3.2);
+  return Math.round(101 - leftHill - centerHill - pondDip - rightHill + edgeCurve);
 }
 
 /**
  * Walkable surface Y coordinate accounting for the Tier 3+ arched stone bridge
- * spanning over the pond (x = 96..110).
+ * spanning over the pond (x = 145..169).
  */
 export function getWalkSurfaceY(x: number, tier: number): number {
   if (tier >= 3 && x >= LANDMARKS.bridgeStartX && x <= LANDMARKS.bridgeEndX) {
     const pondY = getGroundY(LANDMARKS.pondCenterX);
-    if (x >= 99 && x <= 107) {
-      return pondY - 2;
-    }
-    return pondY - 1;
+    const distFromCenter = Math.abs(x - LANDMARKS.pondCenterX);
+    if (distFromCenter <= 5) return pondY - 5;
+    if (distFromCenter <= 9) return pondY - 4;
+    return pondY - 2;
   }
   return getGroundY(x);
 }
@@ -163,7 +165,7 @@ export interface VillagerEntity {
 }
 
 export type AnimalKind = 'fox' | 'songbird' | 'gliding_bird' | 'camp_dog' | 'deer';
-export type AnimalState = 'trotting' | 'curled' | 'perched' | 'flying' | 'sheltering';
+export type AnimalState = 'trotting' | 'curled' | 'perched' | 'flying' | 'sheltering' | 'grazing';
 
 export interface AnimalEntity {
   id: string;
@@ -177,6 +179,7 @@ export interface AnimalEntity {
   state: AnimalState;
   stateTimer: number;
   animPhase: number;
+  perchHopsLeft: number;
   puddleSplashCooldown: number;
   emote: 'heart' | 'sparkle' | 'note' | 'exclaim' | 'zzz' | null;
   emoteTimer: number;
@@ -231,6 +234,13 @@ export interface PondRipple {
   maxRadius?: number;
 }
 
+export interface SplashCrown {
+  x: number;
+  y: number;
+  age: number;
+  maxAge: number;
+}
+
 export interface TapEffect {
   x: number;
   y: number;
@@ -270,6 +280,7 @@ export interface ChimneyPuff {
   y: number;
   age: number;
   maxAge: number;
+  isRing?: boolean;
 }
 
 export interface HearthSpark {
@@ -300,6 +311,27 @@ export interface RepairSpark {
   maxAge: number;
 }
 
+export interface ShedFoliage {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  maxAge: number;
+  restTimer: number;
+  settled: boolean;
+  kind: 'leaf' | 'petal' | 'snow';
+  phase: number;
+}
+
+export interface GlassDrop {
+  side: -1 | 1;
+  y: number;
+  speed: number;
+  active: boolean;
+  cooldown: number;
+}
+
 export interface MeteorStreak {
   x: number;
   y: number;
@@ -315,6 +347,13 @@ export interface BreezeRipple {
   age: number;
   maxAge: number;
   dir: 1 | -1;
+}
+
+export interface WindGustWave {
+  x: number;
+  dir: 1 | -1;
+  age: number;
+  maxAge: number;
 }
 
 export interface FireflyAttract {
@@ -350,9 +389,25 @@ function createRng(seed: number): () => number {
   };
 }
 
+/**
+ * In-place zero-allocation compaction for particle pools so we never allocate
+ * temporary arrays via .map().filter() on every frame.
+ */
+function compactAged<T extends { age: number; maxAge: number }>(arr: T[]): void {
+  let write = 0;
+  for (let i = 0; i < arr.length; i += 1) {
+    const item = arr[i];
+    if (item.age < item.maxAge) {
+      arr[write] = item;
+      write += 1;
+    }
+  }
+  arr.length = write;
+}
+
 const MAX_DT_SECONDS = 0.05;
-const BLEND_RATE = 2.2;
-const CAMPFIRE_SLOTS = [55, 64, 67, 52, 71] as const;
+const BLEND_RATE = 1.9; // Smooth ~1.5s visual weather transitions
+const CAMPFIRE_SLOTS = [85, 99, 104, 80, 108] as const;
 
 export function computeTargetVisualBlend(
   weather: WeatherState,
@@ -451,6 +506,12 @@ export class TerrariumSim {
   public cloudOffsetNudge = 0;
   public lanternPulseTimer = 0;
 
+  // Global Wind Gust Oscillator & Storm Lighting
+  public windStrength = 0.25;
+  public windImpulse = 0;
+  public windmillAngle = 0;
+  public sheetLightningAlpha = 0;
+
   public blend: VisualBlendState = {
     rainIntensity: 0,
     cloudDensity: 0.5,
@@ -468,6 +529,7 @@ export class TerrariumSim {
   public animals: AnimalEntity[] = [];
   public splashes: ParticleSplash[] = [];
   public pondRipples: PondRipple[] = [];
+  public splashCrowns: SplashCrown[] = [];
   public tapEffects: TapEffect[] = [];
   public restingWisps: RestingWisp[] = [];
   public butterflies: ButterflyEntity[] = [];
@@ -476,8 +538,11 @@ export class TerrariumSim {
   public hearthSparks: HearthSpark[] = [];
   public checkInSparks: CheckInSpark[] = [];
   public repairSparks: RepairSpark[] = [];
+  public shedFoliage: ShedFoliage[] = [];
+  public glassDrops: GlassDrop[] = [];
   public meteor: MeteorStreak | null = null;
   public breezeRipple: BreezeRipple | null = null;
+  public windGustWave: WindGustWave | null = null;
   public fireflyAttract: FireflyAttract | null = null;
 
   private rng: () => number;
@@ -485,6 +550,9 @@ export class TerrariumSim {
   private pondRippleTimer = 1.2;
   private wispTimer = 1.6;
   private repairSparkTimer = 0.5;
+  private chimneyAmbientTimer = 0.35;
+  private foliageAmbientTimer = 1.8;
+  private lightningCooldown = 5.0;
   private meteorCooldown = 4.5;
   private lastWeatherSignature = '';
   private lastBaselineMoisture: number | null = null;
@@ -501,7 +569,8 @@ export class TerrariumSim {
     this.rng = createRng(seed);
     this.groundMoisture = Math.min(1, Math.max(0, initialMoisture));
     this.blend.puddleLevel = this.groundMoisture;
-    const startX = 56;
+
+    const startX = 86;
     const startY = getWalkSurfaceY(startX, initialTier);
     this.companion = {
       name: initialCompanion.name || 'Pip',
@@ -522,11 +591,21 @@ export class TerrariumSim {
       emote: null,
       emoteTimer: 0,
     };
+
     this.butterflies = [
-      { baseX: 40, baseY: 56, x: 40, y: 56, phase: 0.4 },
-      { baseX: 88, baseY: 54, x: 88, y: 54, phase: 2.3 },
-      { baseX: 124, baseY: 58, x: 124, y: 58, phase: 4.1 },
+      { baseX: 60, baseY: 82, x: 60, y: 82, phase: 0.4 },
+      { baseX: 132, baseY: 78, x: 132, y: 78, phase: 2.3 },
+      { baseX: 186, baseY: 84, x: 186, y: 84, phase: 4.1 },
     ];
+
+    // Pre-allocate 4 curved glass condensation/rain droplets (zero runtime allocation)
+    this.glassDrops = [
+      { side: -1, y: 34, speed: 5.5, active: false, cooldown: 0.6 },
+      { side: 1, y: 42, speed: 6.2, active: false, cooldown: 1.9 },
+      { side: -1, y: 58, speed: 4.8, active: false, cooldown: 3.1 },
+      { side: 1, y: 30, speed: 5.9, active: false, cooldown: 4.4 },
+    ];
+
     this.syncTier(initialTier, initialEvergreenRank);
   }
 
@@ -537,7 +616,7 @@ export class TerrariumSim {
     this.companion.species = profile.species;
     this.companion.bondPoints = Math.max(0, Math.floor(profile.bondPoints || 0));
     if (prevSpecies !== profile.species) {
-      this.companion.hopVel = -16;
+      this.companion.hopVel = -26;
       this.companion.emote = 'sparkle';
       this.companion.emoteTimer = 1.6;
     }
@@ -570,7 +649,7 @@ export class TerrariumSim {
         id: 'v-explorer',
         role: 'explorer',
         name: 'Explorer',
-        startX: 54,
+        startX: 82,
         hatColor: '#FCF4D6',
         coatColor: '#1E2522',
         scarfColor: '#F3D28A',
@@ -583,7 +662,7 @@ export class TerrariumSim {
         id: 'v-builder',
         role: 'builder',
         name: 'Cabin Builder',
-        startX: 77,
+        startX: 118,
         hatColor: '#F6E8C6',
         coatColor: '#1C2024',
         scarfColor: '#EFECE4',
@@ -595,7 +674,7 @@ export class TerrariumSim {
         id: 'v-gardener',
         role: 'gardener',
         name: 'Gardener',
-        startX: 39,
+        startX: 59,
         hatColor: '#FFF9E2',
         coatColor: '#1D2921',
         scarfColor: '#DDF2DF',
@@ -607,7 +686,7 @@ export class TerrariumSim {
         id: 'v-stroller',
         role: 'stroller',
         name: 'Bridge Stroller',
-        startX: 102,
+        startX: 156,
         hatColor: '#F2F6FA',
         coatColor: '#1A2229',
         scarfColor: '#DCEBF5',
@@ -633,7 +712,7 @@ export class TerrariumSim {
       if (prev) return prev;
       const onDeck = spec.role === 'keeper' && clamped >= 4;
       const startY = onDeck
-        ? getGroundY(LANDMARKS.watchtowerX) - 21
+        ? getGroundY(LANDMARKS.watchtowerX) - 31
         : getWalkSurfaceY(spec.startX, clamped);
       return {
         id: spec.id,
@@ -666,8 +745,8 @@ export class TerrariumSim {
         id: 'a-songbird',
         kind: 'songbird',
         name: 'Songbird',
-        x: 78,
-        y: getGroundY(80) - 16,
+        x: 118,
+        y: getGroundY(121) - 25,
       });
     }
     if (clamped >= 3) {
@@ -675,8 +754,8 @@ export class TerrariumSim {
         id: 'a-gliding-bird',
         kind: 'gliding_bird',
         name: 'Swift',
-        x: 112,
-        y: 30,
+        x: 168,
+        y: 44,
       });
     }
     if (clamped >= 4) {
@@ -684,28 +763,26 @@ export class TerrariumSim {
         id: 'a-camp-dog',
         kind: 'camp_dog',
         name: 'Camp Dog',
-        x: 88,
-        y: getGroundY(88),
+        x: 135,
+        y: getGroundY(135),
       });
     }
-    // Evergreen Rank 2+: extra gliding orchard songbird
     if (clamped >= 5 && clampedRank >= 2) {
       desiredAnimals.push({
         id: 'a-orchard-bird',
         kind: 'gliding_bird',
         name: 'Orchard Finch',
-        x: 44,
-        y: 26,
+        x: 66,
+        y: 38,
       });
     }
-    // Evergreen Rank 4+: rare wandering woodland deer visitor
     if (clamped >= 5 && clampedRank >= 4) {
       desiredAnimals.push({
         id: 'a-woodland-deer',
         kind: 'deer',
         name: 'Woodland Deer',
-        x: 116,
-        y: getGroundY(116),
+        x: 176,
+        y: getGroundY(176),
       });
     }
 
@@ -726,6 +803,7 @@ export class TerrariumSim {
         state: isBird ? 'perched' : 'curled',
         stateTimer: 1.5 + this.rng() * 2,
         animPhase: this.rng() * 6,
+        perchHopsLeft: isBird ? 2 : 0,
         puddleSplashCooldown: 0,
         emote: null,
         emoteTimer: 0,
@@ -736,16 +814,25 @@ export class TerrariumSim {
   public getPopulationSummary(): { residents: number; animals: number } {
     return {
       residents: this.villagers.length,
-      animals: this.animals.length + 1, // Includes the named Terrarium Companion
+      animals: this.animals.length + 1,
     };
   }
 
   public getIndoorsCount(): number {
-    return this.villagers.filter((v) => v.indoors).length;
+    let count = 0;
+    for (let i = 0; i < this.villagers.length; i += 1) {
+      if (this.villagers[i].indoors) count += 1;
+    }
+    return count;
   }
 
   public getUmbrellaCount(): number {
-    return this.villagers.filter((v) => v.hasUmbrella && !v.indoors).length;
+    let count = 0;
+    for (let i = 0; i < this.villagers.length; i += 1) {
+      const v = this.villagers[i];
+      if (v.hasUmbrella && !v.indoors) count += 1;
+    }
+    return count;
   }
 
   public isCampfireLit(weather: WeatherState, decay?: DecayState): boolean {
@@ -756,49 +843,58 @@ export class TerrariumSim {
   }
 
   /**
-   * Emits a crisp rising sparkle/ember burst from the matching landmark zone
-   * when the user logs a pillar score or completes a habit on the Today tab,
-   * and perks up a nearby outdoor resident.
+   * Emits a celebratory rising sparkle burst from the matching landmark zone
+   * straight up into the dome when logging a pillar score or completing a habit.
    */
-  public triggerCheckInPulse(pillar: Pillar): void {
+  public triggerCheckInPulse(pillar: Pillar, slot?: 'am' | 'pm'): void {
     let originX: number = LANDMARKS.campfireX;
-    let originY: number = getGroundY(LANDMARKS.campfireX) - 3;
+    let originY: number = getGroundY(LANDMARKS.campfireX) - 5;
 
     if (pillar === 'physical') {
       originX = this.tier >= 1 ? LANDMARKS.cabinDoorX : LANDMARKS.tentFlapX;
-      originY = getGroundY(originX) - (this.tier >= 1 ? 10 : 7);
+      originY = getGroundY(originX) - (this.tier >= 1 ? 15 : 10);
     } else if (pillar === 'mental') {
       originX =
         this.tier >= 2
           ? LANDMARKS.greenhouseDoorX
           : this.tier >= 1
-            ? LANDMARKS.cabinDoorX - 4
+            ? LANDMARKS.cabinDoorX - 6
             : LANDMARKS.tentFlapX;
-      originY = getGroundY(originX) - 8;
+      originY = getGroundY(originX) - 12;
     } else {
       originX = LANDMARKS.campfireX;
-      originY = getGroundY(originX) - 3;
+      originY = getGroundY(originX) - 5;
     }
 
-    for (let i = 0; i < 9; i += 1) {
-      const spread = (i - 4) * 1.15;
+    const sparkLift = slot === 'am' ? 28 : 24;
+    for (let i = 0; i < 14; i += 1) {
+      const spread = (i - 6.5) * 1.4;
       this.checkInSparks.push({
-        x: originX + spread * 0.7 + (this.rng() - 0.5) * 2,
-        y: originY + (this.rng() - 0.5) * 2,
-        vx: spread * 1.4 + (this.rng() - 0.5) * 4,
-        vy: -13 - this.rng() * 11,
+        x: originX + spread * 0.85 + (this.rng() - 0.5) * 3,
+        y: originY + (this.rng() - 0.5) * 3,
+        vx: spread * 1.9 + (this.rng() - 0.5) * 6,
+        vy: -sparkLift - this.rng() * 20,
         age: 0,
-        maxAge: 0.85 + this.rng() * 0.45,
+        maxAge: 0.95 + this.rng() * 0.55,
         pillar,
       });
     }
-    if (this.checkInSparks.length > 24) {
-      this.checkInSparks = this.checkInSparks.slice(-24);
+    if (this.checkInSparks.length > 36) {
+      this.checkInSparks.splice(0, this.checkInSparks.length - 36);
     }
 
-    this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 1.6);
+    if (slot === 'pm') {
+      // Evening check-in warms cabin lanterns & hearth glow without overriding real weather
+      this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 3.1);
+      this.blend.hearthGlow = Math.min(1, Math.max(this.blend.hearthGlow, 0.78));
+    } else if (slot === 'am') {
+      // Morning check-in sends a crisp waking breeze across the canopy
+      this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 1.5);
+      this.breezeRipple = { x: 64, y: 42, dir: 1, age: 0, maxAge: 1.4 };
+    } else {
+      this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 1.8);
+    }
 
-    // Perk up nearest outdoor villager with a happy sparkle emote
     let nearest: VillagerEntity | null = null;
     let bestDist = Infinity;
     for (const v of this.villagers) {
@@ -811,68 +907,60 @@ export class TerrariumSim {
     }
     if (nearest) {
       nearest.emote = 'sparkle';
-      nearest.emoteTimer = 1.8;
+      nearest.emoteTimer = 1.9;
     }
 
-    // Companion reacts warmly to every check-in / habit pulse
     this.triggerCompanionCheckInReaction(false);
   }
 
-  /**
-   * Companion responds immediately to user check-ins or return-from-ruins restoration.
-   */
   public triggerCompanionCheckInReaction(isToughDay: boolean): void {
     const c = this.companion;
     if (isToughDay) {
       c.state = 'hearth_comfort';
-      c.targetX = this.tier >= 1 ? LANDMARKS.campfireX + 5 : LANDMARKS.campfireX + 3;
+      c.targetX = this.tier >= 1 ? LANDMARKS.campfireX + 8 : LANDMARKS.campfireX + 6;
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.emote = 'heart';
       c.emoteTimer = 2.8;
-      c.affectionTimer = 1.4;
+      c.affectionTimer = 1.6;
       return;
     }
 
-    c.hopVel = -22;
-    c.affectionTimer = 1.6;
+    c.hopVel = -36;
+    c.affectionTimer = 1.8;
     c.emote = 'heart';
-    c.emoteTimer = 2.0;
-    this.spawnCompanionSparkles(c.x, c.y - 4, 5);
+    c.emoteTimer = 2.2;
+    this.spawnCompanionSparkles(c.x, c.y - 6, 7);
   }
 
   public triggerCompanionReturnBurst(): void {
     const c = this.companion;
     c.state = 'restoring_help';
-    c.hopVel = -26;
-    c.affectionTimer = 2.4;
+    c.hopVel = -42;
+    c.affectionTimer = 2.6;
     c.emote = 'sparkle';
     c.emoteTimer = 3.0;
     c.targetX = this.pickRepairTarget();
     c.targetY = getWalkSurfaceY(c.targetX, this.tier);
-    this.spawnCompanionSparkles(c.x, c.y - 4, 9);
-    this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 2.2);
+    this.spawnCompanionSparkles(c.x, c.y - 6, 11);
+    this.lanternPulseTimer = Math.max(this.lanternPulseTimer, 2.4);
   }
 
   private spawnCompanionSparkles(cx: number, cy: number, count: number): void {
     for (let i = 0; i < count; i += 1) {
       this.repairSparks.push({
-        x: cx + (this.rng() - 0.5) * 4,
-        y: cy + (this.rng() - 0.5) * 2,
-        vx: (this.rng() - 0.5) * 14,
-        vy: -11 - this.rng() * 10,
+        x: cx + (this.rng() - 0.5) * 6,
+        y: cy + (this.rng() - 0.5) * 3,
+        vx: (this.rng() - 0.5) * 20,
+        vy: -16 - this.rng() * 14,
         age: 0,
-        maxAge: 0.75 + this.rng() * 0.4,
+        maxAge: 0.75 + this.rng() * 0.45,
       });
     }
-    if (this.repairSparks.length > 24) {
-      this.repairSparks = this.repairSparks.slice(-24);
+    if (this.repairSparks.length > 32) {
+      this.repairSparks.splice(0, this.repairSparks.length - 32);
     }
   }
 
-  /**
-   * Post-rain ecological payoff: fresh mushrooms, ferns/clover, and wildflowers
-   * sprout near puddles & moss banks when soil is moist and skies brighten.
-   */
   public hasPostRainBlooms(weather: WeatherState, decay?: DecayState): boolean {
     if (decay && !decay.isRestoring && decay.decayLevel >= 0.55) return false;
     return (
@@ -881,9 +969,6 @@ export class TerrariumSim {
     );
   }
 
-  /**
-   * Syncs baseline moisture from 3-day weather logs without jarring jumps.
-   */
   public syncBaselineMoisture(baselineMoisture: number): void {
     const clamped = Math.min(1, Math.max(0, baselineMoisture));
     if (this.lastBaselineMoisture === null) {
@@ -897,6 +982,41 @@ export class TerrariumSim {
         this.groundMoisture = Math.min(1, this.groundMoisture * 0.35 + clamped * 0.65);
       }
       this.lastBaselineMoisture = clamped;
+    }
+  }
+
+  private spawnFoliageShower(originX: number, originY: number, season: Season | undefined, count: number): void {
+    const kind: ShedFoliage['kind'] =
+      season === 'winter' ? 'snow' : season === 'spring' ? 'petal' : 'leaf';
+    for (let i = 0; i < count; i += 1) {
+      this.shedFoliage.push({
+        x: originX + (this.rng() - 0.5) * 18,
+        y: originY + (this.rng() - 0.5) * 10,
+        vx: (this.windStrength >= 0 ? 1 : -1) * (6 + this.rng() * 10),
+        vy: 5 + this.rng() * 7,
+        age: 0,
+        maxAge: 3.4 + this.rng() * 1.4,
+        restTimer: 1.1 + this.rng() * 0.9,
+        settled: false,
+        kind,
+        phase: this.rng() * 6.28,
+      });
+    }
+    if (this.shedFoliage.length > 36) {
+      this.shedFoliage.splice(0, this.shedFoliage.length - 36);
+    }
+  }
+
+  private startlePerchedBirds(weather: WeatherState): void {
+    if (weather.skyCondition === 'storm' || weather.skyCondition === 'drizzle') return;
+    for (const a of this.animals) {
+      if ((a.kind === 'songbird' || a.kind === 'gliding_bird') && a.state === 'perched') {
+        a.state = 'flying';
+        a.emote = 'note';
+        a.emoteTimer = 1.6;
+        a.targetX = a.x > DOME_CX ? 56 + Math.round(this.rng() * 36) : 148 + Math.round(this.rng() * 38);
+        a.targetY = 28 + Math.round(this.rng() * 20);
+      }
     }
   }
 
@@ -917,6 +1037,31 @@ export class TerrariumSim {
     }
 
     this.elapsedTime += dt;
+
+    // 0. Global Wind Gust Oscillator (smooth weather base + dual sine gusts + tap impulse)
+    const baseWind =
+      weather.skyCondition === 'storm'
+        ? 1.18
+        : weather.skyCondition === 'drizzle'
+          ? 0.56
+          : weather.campVitalityMode === 'thriving'
+            ? 0.34
+            : 0.2;
+    const osc =
+      Math.sin(this.elapsedTime * 0.65) * 0.32 +
+      Math.sin(this.elapsedTime * 1.47 + 1.1) * 0.18;
+    if (Math.abs(this.windImpulse) > 0.005) {
+      this.windImpulse *= Math.exp(-dt * 2.1);
+    } else {
+      this.windImpulse = 0;
+    }
+    const targetWind = baseWind + osc + this.windImpulse;
+    this.windStrength += (targetWind - this.windStrength) * (1 - Math.exp(-dt * 4.0));
+
+    // Smooth windmill blade angle integration driven by live windStrength
+    const isRuins = evolution?.decay ? !evolution.decay.isRestoring && evolution.decay.decayLevel >= 0.85 : false;
+    const sailRate = isRuins ? 0.14 : Math.max(0.45, 0.75 + Math.abs(this.windStrength) * 1.45);
+    this.windmillAngle = (this.windmillAngle + dt * sailRate) % (Math.PI * 2);
 
     // 1. Update smooth persistent groundMoisture hydrology
     if (weather.skyCondition === 'storm') {
@@ -980,9 +1125,17 @@ export class TerrariumSim {
 
     if (this.breezeRipple) {
       this.breezeRipple.age += dt;
-      this.cloudOffsetNudge += this.breezeRipple.dir * 8 * dt;
+      this.cloudOffsetNudge += this.breezeRipple.dir * 12 * dt;
       if (this.breezeRipple.age >= this.breezeRipple.maxAge) {
         this.breezeRipple = null;
+      }
+    }
+
+    if (this.windGustWave) {
+      this.windGustWave.age += dt;
+      this.windGustWave.x += this.windGustWave.dir * 125 * dt;
+      if (this.windGustWave.age >= this.windGustWave.maxAge) {
+        this.windGustWave = null;
       }
     }
 
@@ -993,6 +1146,21 @@ export class TerrariumSim {
       }
     }
 
+    // Subtle occasional sky sheet-lightning flash during heavy storms
+    if (weather.skyCondition === 'storm') {
+      if (this.sheetLightningAlpha > 0) {
+        this.sheetLightningAlpha = Math.max(0, this.sheetLightningAlpha - dt * 2.8);
+      } else {
+        this.lightningCooldown -= dt;
+        if (this.lightningCooldown <= 0) {
+          this.sheetLightningAlpha = 0.28 + this.rng() * 0.14;
+          this.lightningCooldown = 6.5 + this.rng() * 7.5;
+        }
+      }
+    } else {
+      this.sheetLightningAlpha = Math.max(0, this.sheetLightningAlpha - dt * 4);
+    }
+
     this.stepCompanion(dt, weather, evolution?.decay, isToughDay);
     this.stepVillagers(dt, weather, evolution?.decay);
     this.stepAnimals(dt, weather, evolution?.decay);
@@ -1000,7 +1168,7 @@ export class TerrariumSim {
   }
 
   /**
-   * Exact logical-grid (160x104) zone hit detection for responsive terrarium taps.
+   * Exact logical-grid (240x156) zone hit detection for juicy terrarium taps.
    */
   public handleTap(
     rawX: number,
@@ -1010,23 +1178,23 @@ export class TerrariumSim {
     evolution?: TerrariumEvolution,
     isToughDay = false
   ): TapReactionResult {
-    const lx = Math.max(24, Math.min(136, Math.round(rawX)));
-    const ly = Math.max(12, Math.min(DOME_BASE_Y - 1, Math.round(rawY)));
+    const lx = Math.max(36, Math.min(204, Math.round(rawX)));
+    const ly = Math.max(16, Math.min(DOME_BASE_Y - 1, Math.round(rawY)));
 
-    this.tapEffects.push({ x: lx, y: ly, age: 0, maxAge: 0.7 });
-    if (this.tapEffects.length > 6) this.tapEffects.shift();
+    this.tapEffects.push({ x: lx, y: ly, age: 0, maxAge: 0.72 });
+    if (this.tapEffects.length > 8) this.tapEffects.shift();
 
     const bloomsActive = this.hasPostRainBlooms(weather, decay);
 
-    // 0. Named Companion direct hit (generous 11px tap radius so mobile taps feel effortless)
+    // 0. Named Companion direct hit (generous 16px tap radius on 240x156 grid)
     const c = this.companion;
-    const compDist = Math.hypot(c.x - lx, c.y - 3 + c.hopOffset - ly);
-    if (compDist <= 11) {
-      c.affectionTimer = 2.4;
-      c.hopVel = c.state === 'ruins_nap' ? -14 : -22;
-      c.emote = 'heart';
+    const compDist = Math.hypot(c.x - lx, c.y - 5 + c.hopOffset - ly);
+    if (compDist <= 16) {
+      c.affectionTimer = 2.6;
+      c.hopVel = c.state === 'ruins_nap' ? -22 : -36;
+      c.emote = this.rng() < 0.72 ? 'heart' : 'note';
       c.emoteTimer = 2.6;
-      this.spawnCompanionSparkles(c.x, c.y - 4, 5);
+      this.spawnCompanionSparkles(c.x, c.y - 6, 7);
       return {
         hitZone: 'companion',
         hitEntity: 'companion',
@@ -1034,12 +1202,12 @@ export class TerrariumSim {
       };
     }
 
-    // 1. Villager direct hit (radius 8.5px around sprite center)
-    const outdoorVillagers = this.villagers.filter((v) => !v.indoors);
+    // 1. Villager direct hit (radius 12px around sprite center)
     let hitVillager: VillagerEntity | null = null;
-    let bestVDist = 8.5;
-    for (const v of outdoorVillagers) {
-      const dist = Math.hypot(v.x - lx, v.y - 3 - ly);
+    let bestVDist = 12;
+    for (const v of this.villagers) {
+      if (v.indoors) continue;
+      const dist = Math.hypot(v.x - lx, v.y - 5 - ly);
       if (dist <= bestVDist) {
         bestVDist = dist;
         hitVillager = v;
@@ -1057,7 +1225,7 @@ export class TerrariumSim {
                 ? 'heart'
                 : 'note';
       hitVillager.emote = emoteChoice;
-      hitVillager.emoteTimer = 2.2;
+      hitVillager.emoteTimer = 2.3;
       if (hitVillager.state === 'walking') {
         hitVillager.state = 'idling';
         hitVillager.stateTimer = 1.6;
@@ -1069,11 +1237,11 @@ export class TerrariumSim {
       };
     }
 
-    // 2. Animal direct hit (radius 8.5px)
+    // 2. Animal direct hit (radius 12px)
     let hitAnimal: AnimalEntity | null = null;
-    let bestADist = 8.5;
+    let bestADist = 12;
     for (const a of this.animals) {
-      const dist = Math.hypot(a.x - lx, a.y - 2 - ly);
+      const dist = Math.hypot(a.x - lx, a.y - 4 - ly);
       if (dist <= bestADist) {
         bestADist = dist;
         hitAnimal = a;
@@ -1087,14 +1255,17 @@ export class TerrariumSim {
           : isBird
             ? 'note'
             : 'heart';
-      hitAnimal.emoteTimer = 2.1;
+      hitAnimal.emoteTimer = 2.2;
       if (isBird && weather.skyCondition !== 'storm' && weather.skyCondition !== 'drizzle') {
         hitAnimal.state = 'flying';
         hitAnimal.targetX = Math.max(
-          38,
-          Math.min(122, hitAnimal.x + (hitAnimal.x > 80 ? -32 : 32))
+          54,
+          Math.min(186, hitAnimal.x + (hitAnimal.x > DOME_CX ? -48 : 48))
         );
-        hitAnimal.targetY = 20 + Math.round(this.rng() * 14);
+        hitAnimal.targetY = 30 + Math.round(this.rng() * 20);
+      } else if (hitAnimal.kind === 'deer' && hitAnimal.state === 'grazing') {
+        hitAnimal.state = 'curled';
+        hitAnimal.stateTimer = 2.0;
       } else if (!isBird && hitAnimal.state === 'trotting') {
         hitAnimal.state = 'curled';
         hitAnimal.stateTimer = 1.6;
@@ -1106,44 +1277,46 @@ export class TerrariumSim {
       };
     }
 
-    // 3. Main Pond hit (Tier 2+, x: 93..113, y near water surface) -> leaping pixel fish + ripples!
+    // 3. Main Pond hit (Tier 2+, x: 141..173) -> multi-ring ripples + leaping fish + splash crown!
     if (this.tier >= 2) {
       const pondY = getGroundY(LANDMARKS.pondCenterX);
-      if (lx >= 93 && lx <= 113 && ly >= pondY - 5 && ly <= pondY + 6) {
-        const fishX = Math.max(97, Math.min(109, lx));
-        this.pondRipples.push({ x: fishX, y: pondY, age: 0, maxAge: 1.0, maxRadius: 4 });
+      if (lx >= 141 && lx <= 173 && ly >= pondY - 8 && ly <= pondY + 10) {
+        const fishX = Math.max(147, Math.min(167, lx));
+        this.pondRipples.push({ x: fishX, y: pondY, age: 0, maxAge: 1.05, maxRadius: 7 });
+        this.pondRipples.push({ x: fishX, y: pondY + 1, age: 0.18, maxAge: 1.15, maxRadius: 5 });
+        this.splashCrowns.push({ x: fishX, y: pondY, age: 0, maxAge: 0.42 });
         this.leapingFish.push({
           x: fishX,
           y: pondY,
           startY: pondY,
-          vx: fishX > LANDMARKS.pondCenterX ? -8 : 8,
-          vy: -26,
+          vx: fishX > LANDMARKS.pondCenterX ? -13 : 13,
+          vy: -42,
           age: 0,
-          maxAge: 0.72,
+          maxAge: 0.84,
           landed: false,
         });
         if (this.leapingFish.length > 3) this.leapingFish.shift();
-        this.splashes.push({ x: fishX, y: pondY, age: 0, maxAge: 0.4, isPond: true });
+        this.splashes.push({ x: fishX, y: pondY, age: 0, maxAge: 0.45, isPond: true });
         return {
           hitZone: 'pond',
           hitEntity: 'environment',
-          reactionNote: 'A tiny silver fish leaped from the pond with a bright splash!',
+          reactionNote: 'A silver fish arced cleanly out of the pond in a bright splash crown!',
         };
       }
     }
 
-    // 4. Campfire hit (x: 56..64, y near ground) -> hearth spark burst + lantern pulse
+    // 4. Campfire hit (x: 86..100) -> festive swirling glowing ember burst + lantern pulse
     const campfireY = getGroundY(LANDMARKS.campfireX);
-    if (Math.abs(lx - LANDMARKS.campfireX) <= 4 && ly >= campfireY - 7 && ly <= campfireY + 4) {
-      this.spawnHearthSparks(LANDMARKS.campfireX, campfireY - 2);
-      this.lanternPulseTimer = 2.0;
+    if (Math.abs(lx - LANDMARKS.campfireX) <= 8 && ly >= campfireY - 12 && ly <= campfireY + 6) {
+      this.spawnHearthSparks(LANDMARKS.campfireX, campfireY - 3, 12);
+      this.lanternPulseTimer = 2.2;
       return {
         hitZone: 'campfire',
         hitEntity: 'environment',
         reactionNote:
           decay && !decay.isRestoring && decay.decayLevel >= 0.85
             ? 'A tiny ember stirred inside the cold ash ring—check in to relight the fire.'
-            : 'The clearing campfire crackled—warm sparks spiraled upward.',
+            : 'The clearing campfire crackled—swirling warm embers spiraled upward.',
       };
     }
 
@@ -1152,50 +1325,55 @@ export class TerrariumSim {
       const hw = getPuddleHalfWidth(basin, this.groundMoisture);
       if (hw <= 0) continue;
       const py = getGroundY(basin.x);
-      if (Math.abs(lx - basin.x) <= hw + 1 && Math.abs(ly - py) <= 4) {
-        this.pondRipples.push({ x: basin.x, y: py, age: 0, maxAge: 0.85, maxRadius: hw + 1 });
-        this.splashes.push({ x: lx, y: py, age: 0, maxAge: 0.38, isPond: false, isFootstep: true });
+      if (Math.abs(lx - basin.x) <= hw + 3 && Math.abs(ly - py) <= 6) {
+        this.pondRipples.push({ x: basin.x, y: py, age: 0, maxAge: 0.9, maxRadius: hw + 2 });
+        this.splashCrowns.push({ x: lx, y: py, age: 0, maxAge: 0.36 });
+        this.splashes.push({ x: lx, y: py, age: 0, maxAge: 0.42, isPond: false, isFootstep: true });
         return {
           hitZone: 'puddle',
           hitEntity: 'environment',
-          reactionNote: `Bright ripples danced across the rain pool ${basin.label}.`,
+          reactionNote: `Bright concentric ripples danced across the rain pool ${basin.label}.`,
         };
       }
     }
 
     // 6. Buildings / Chimney / Tent / Watchtower / Windmill hit
-    if (this.tier >= 1 && lx >= 69 && lx <= 90 && ly >= getGroundY(80) - 21 && ly <= getGroundY(80) + 1) {
-      const by = getGroundY(80);
-      this.chimneyPuffs.push({ x: 85, y: by - 20, age: 0, maxAge: 1.8 });
-      if (this.chimneyPuffs.length > 5) this.chimneyPuffs.shift();
-      this.lanternPulseTimer = 1.8;
+    if (this.tier >= 1 && lx >= 105 && lx <= 139 && ly >= getGroundY(121) - 34 && ly <= getGroundY(121) + 2) {
+      const by = getGroundY(121);
+      this.chimneyPuffs.push({ x: 130, y: by - 30, age: 0, maxAge: 2.1, isRing: true });
+      this.chimneyPuffs.push({ x: 131, y: by - 32, age: 0.2, maxAge: 2.2, isRing: true });
+      this.spawnHearthSparks(130, by - 30, 5);
+      if (this.chimneyPuffs.length > 16) this.chimneyPuffs.splice(0, this.chimneyPuffs.length - 16);
+      this.lanternPulseTimer = 2.0;
       return {
         hitZone: 'building',
         hitEntity: 'environment',
-        reactionNote: 'A cozy ring of hearth smoke puffed from the timber cabin chimney.',
+        reactionNote: 'Warm smoke rings and bright embers curled out of the cabin chimney.',
       };
     }
 
-    if (this.tier >= 2 && lx >= 31 && lx <= 44 && ly >= getGroundY(38) - 11 && ly <= getGroundY(38) + 1) {
-      this.lanternPulseTimer = 1.8;
+    if (this.tier >= 2 && lx >= 46 && lx <= 69 && ly >= getGroundY(57) - 19 && ly <= getGroundY(57) + 2) {
+      this.lanternPulseTimer = 2.0;
       return {
         hitZone: 'building',
         hitEntity: 'environment',
-        reactionNote: 'Warm glass lamps pulsed gently inside the greenhouse.',
+        reactionNote: 'Warm glass lamps pulsed gently inside the arched greenhouse.',
       };
     }
 
-    if (this.tier >= 4 && lx >= 57 && lx <= 67 && ly >= getGroundY(61) - 30 && ly <= getGroundY(61) - 4) {
-      this.lanternPulseTimer = 2.2;
+    if (this.tier >= 4 && lx >= 88 && lx <= 105 && ly >= getGroundY(96) - 48 && ly <= getGroundY(96) - 6) {
+      this.lanternPulseTimer = 2.4;
       return {
         hitZone: 'building',
         hitEntity: 'environment',
-        reactionNote: 'The watchtower beacon flared brightly across the dome.',
+        reactionNote: 'The watchtower beacon flared brightly across the glass dome.',
       };
     }
 
-    if (this.tier >= 3 && lx >= 113 && lx <= 125 && ly >= getGroundY(118) - 22 && ly <= getGroundY(118) + 1) {
-      this.breezeRipple = { x: 118, y: getGroundY(118) - 14, age: 0, maxAge: 1.3, dir: 1 };
+    if (this.tier >= 3 && lx >= 170 && lx <= 193 && ly >= getGroundY(180) - 38 && ly <= getGroundY(180) + 2) {
+      this.windImpulse = 1.45;
+      this.breezeRipple = { x: 180, y: getGroundY(180) - 22, age: 0, maxAge: 1.4, dir: 1 };
+      this.windGustWave = { x: 170, dir: 1, age: 0, maxAge: 1.1 };
       return {
         hitZone: 'building',
         hitEntity: 'environment',
@@ -1203,8 +1381,8 @@ export class TerrariumSim {
       };
     }
 
-    if (lx >= 43 && lx <= 56 && ly >= getGroundY(49) - 10 && ly <= getGroundY(49) + 1) {
-      this.lanternPulseTimer = 1.8;
+    if (lx >= 65 && lx <= 87 && ly >= getGroundY(76) - 16 && ly <= getGroundY(76) + 2) {
+      this.lanternPulseTimer = 2.0;
       return {
         hitZone: 'building',
         hitEntity: 'environment',
@@ -1212,27 +1390,52 @@ export class TerrariumSim {
       };
     }
 
-    // 7. Open Sky / Glass Dome hit
-    if (weather.atmosphereMode === 'radiant' && weather.fireflies) {
-      this.fireflyAttract = { x: lx, y: ly, timer: 2.0, maxTimer: 2.0 };
+    // 7. Trees / Open Sky / Glass Dome hit -> Wind gust wave + foliage shower + startle perched birds!
+    if (weather.atmosphereMode === 'radiant' && weather.fireflies && ly < 78) {
+      this.fireflyAttract = { x: lx, y: ly, timer: 2.2, maxTimer: 2.2 };
+      this.windImpulse = (lx < DOME_CX ? 1 : -1) * 0.65;
       return {
         hitZone: 'sky',
         hitEntity: 'environment',
-        reactionNote: 'Twilight fireflies drifted gently toward your tap beneath the glass.',
+        reactionNote: 'Twilight fireflies drifted warmly toward your tap beneath the glass.',
       };
     }
 
+    const dir: 1 | -1 = lx < DOME_CX ? 1 : -1;
+    this.windImpulse = dir * 1.25;
     this.breezeRipple = {
       x: lx,
-      y: ly,
+      y: Math.min(ly, 82),
       age: 0,
-      maxAge: 1.25,
-      dir: lx < DOME_CX ? 1 : -1,
+      maxAge: 1.35,
+      dir,
     };
+    this.windGustWave = {
+      x: lx,
+      dir,
+      age: 0,
+      maxAge: 1.4,
+    };
+
+    const season = evolution?.season;
+    const showerX = lx < 85 ? 48 : lx > 160 ? 192 : lx;
+    const showerY = Math.min(getGroundY(showerX) - 18, Math.max(46, ly));
+    this.spawnFoliageShower(showerX, showerY, season, 8);
+    this.startlePerchedBirds(weather);
+
+    const showerWord =
+      season === 'winter'
+        ? 'soft snow puffs'
+        : season === 'autumn'
+          ? 'tumbling autumn leaves'
+          : season === 'spring'
+            ? 'bright spring petals'
+            : 'rustling pine needles';
+
     return {
       hitZone: 'sky',
       hitEntity: 'environment',
-      reactionNote: 'A gentle breeze rippled through the pine tops and drifting clouds.',
+      reactionNote: `A fresh wind gust rippled across the grass, shaking loose ${showerWord}.`,
     };
   }
 
@@ -1249,8 +1452,8 @@ export class TerrariumSim {
         : c.species === 'cat'
           ? 'purred softly and nudged the lantern'
           : c.species === 'sprout'
-            ? 'did a happy hop and wiggled its dew leaf'
-            : 'wagged its bright tail happily';
+            ? 'did a happy spin-hop and wiggled its dew leaves'
+            : 'pounced happily and wagged its bright tail';
 
     const daylight = evolution?.daylightPhase ?? 'afternoon';
     const timePhrase =
@@ -1309,7 +1512,7 @@ export class TerrariumSim {
     if (v.onTowerDeck) {
       return 'The Lantern Keeper is watching the horizon from the tower deck.';
     }
-    if (v.role === 'stroller' && this.tier >= 3 && Math.abs(v.x - LANDMARKS.pondCenterX) <= 12) {
+    if (v.role === 'stroller' && this.tier >= 3 && Math.abs(v.x - LANDMARKS.pondCenterX) <= 18) {
       return 'The Bridge Stroller paused on the stone arch to watch the pond.';
     }
     if (bloomsActive) {
@@ -1323,7 +1526,7 @@ export class TerrariumSim {
 
   private describeAnimalState(a: AnimalEntity, weather: WeatherState): string {
     if (a.kind === 'deer') {
-      return 'The Woodland Deer tilted its bright antlers calmly in the clearing.';
+      return 'The Woodland Deer lifted its bright antlers calmly in the clearing.';
     }
     if (a.kind === 'fox') {
       if (a.state === 'sheltering') {
@@ -1351,19 +1554,19 @@ export class TerrariumSim {
     return `The ${a.name} hopped on the roof and chirped cheerfully.`;
   }
 
-  private spawnHearthSparks(cx: number, cy: number): void {
-    for (let i = 0; i < 6; i += 1) {
+  private spawnHearthSparks(cx: number, cy: number, count = 8): void {
+    for (let i = 0; i < count; i += 1) {
       this.hearthSparks.push({
-        x: cx + (this.rng() - 0.5) * 3,
+        x: cx + (this.rng() - 0.5) * 5,
         y: cy,
-        vx: (this.rng() - 0.5) * 9,
-        vy: -12 - this.rng() * 10,
+        vx: (this.rng() - 0.5) * 14 + this.windStrength * 5,
+        vy: -18 - this.rng() * 16,
         age: 0,
-        maxAge: 0.75 + this.rng() * 0.45,
+        maxAge: 0.8 + this.rng() * 0.55,
       });
     }
-    if (this.hearthSparks.length > 16) {
-      this.hearthSparks = this.hearthSparks.slice(-16);
+    if (this.hearthSparks.length > 26) {
+      this.hearthSparks.splice(0, this.hearthSparks.length - 26);
     }
   }
 
@@ -1377,11 +1580,19 @@ export class TerrariumSim {
           x: Math.round(x),
           y: Math.round(y),
           age: 0,
-          maxAge: 0.34,
+          maxAge: 0.36,
           isPond: false,
           isFootstep: true,
         });
-        if (this.splashes.length > 18) this.splashes.shift();
+        this.pondRipples.push({
+          x: Math.round(x),
+          y: Math.round(y),
+          age: 0,
+          maxAge: 0.72,
+          maxRadius: Math.min(5, hw),
+        });
+        if (this.splashes.length > 24) this.splashes.shift();
+        if (this.pondRipples.length > 10) this.pondRipples.shift();
         return true;
       }
     }
@@ -1412,7 +1623,6 @@ export class TerrariumSim {
     decay?: DecayState,
     idx = 0
   ): boolean {
-    // Reversible ruins: villagers quiet down indoors (except active restoration!)
     if (decay && !decay.isRestoring) {
       if (decay.decayLevel >= 0.85) return true;
       if (decay.decayLevel >= 0.55) return idx > 0;
@@ -1434,10 +1644,10 @@ export class TerrariumSim {
   }
 
   private pickRepairTarget(): number {
-    const spots: number[] = [LANDMARKS.tentFlapX + 3, LANDMARKS.campfireX];
+    const spots: number[] = [LANDMARKS.tentFlapX + 4, LANDMARKS.campfireX];
     if (this.tier >= 1) spots.push(LANDMARKS.cabinDoorX);
-    if (this.tier >= 2) spots.push(LANDMARKS.greenhouseDoorX + 2);
-    if (this.tier >= 3) spots.push(LANDMARKS.pondCenterX, LANDMARKS.windmillX - 2);
+    if (this.tier >= 2) spots.push(LANDMARKS.greenhouseDoorX + 3);
+    if (this.tier >= 3) spots.push(LANDMARKS.pondCenterX, LANDMARKS.windmillX - 3);
     return spots[Math.floor(this.rng() * spots.length)];
   }
 
@@ -1447,7 +1657,6 @@ export class TerrariumSim {
     const isRadiantCampfire =
       weather.atmosphereMode === 'radiant' && !isRainy && weather.campVitalityMode !== 'resting';
 
-    // Align companion mood smoothly with real emotional/environmental state
     const c = this.companion;
     if (isRestoring) {
       c.state = 'restoring_help';
@@ -1456,24 +1665,24 @@ export class TerrariumSim {
       c.stateTimer = 2.0;
     } else if (decay && decay.stage === 'ruins') {
       c.state = 'ruins_nap';
-      c.targetX = LANDMARKS.campfireX - 4;
+      c.targetX = LANDMARKS.campfireX - 7;
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.stateTimer = 4.0;
     } else if (decay && (decay.stage === 'quiet_overgrowth' || decay.stage === 'weathered')) {
       c.state = 'waiting_path';
-      c.targetX = 50;
+      c.targetX = 76;
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.stateTimer = 4.0;
     } else if (isToughDay) {
       c.state = 'hearth_comfort';
-      c.targetX = this.tier >= 1 ? LANDMARKS.campfireX + 5 : LANDMARKS.campfireX + 3;
+      c.targetX = this.tier >= 1 ? LANDMARKS.campfireX + 8 : LANDMARKS.campfireX + 6;
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.emote = 'heart';
       c.emoteTimer = 3.0;
       c.stateTimer = 5.0;
     } else if (weather.atmosphereMode === 'radiant' && !isRainy) {
       c.state = 'firefly_chase';
-      c.targetX = 58 + Math.round((this.rng() - 0.5) * 20);
+      c.targetX = 90 + Math.round((this.rng() - 0.5) * 32);
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.stateTimer = 3.0;
     } else if (this.groundMoisture >= 0.35 && weather.skyCondition !== 'storm') {
@@ -1492,7 +1701,6 @@ export class TerrariumSim {
     this.villagers.forEach((v, idx) => {
       v.hasUmbrella = this.shouldUseUmbrella(v.role, weather);
 
-      // Active Restoration: 2 villagers walk between structures sweeping moss & relighting!
       if (isRestoring && idx < 2 && weather.skyCondition !== 'storm') {
         v.indoors = false;
         v.onTowerDeck = false;
@@ -1520,7 +1728,7 @@ export class TerrariumSim {
       if (v.role === 'keeper' && this.tier >= 4 && !isRainy) {
         v.onTowerDeck = true;
         v.x = LANDMARKS.watchtowerX;
-        v.y = getGroundY(LANDMARKS.watchtowerX) - 21;
+        v.y = getGroundY(LANDMARKS.watchtowerX) - 31;
         v.state = weather.campVitalityMode === 'resting' ? 'resting' : 'working';
         v.stateTimer = 3;
         return;
@@ -1534,7 +1742,7 @@ export class TerrariumSim {
         v.stateTimer = 6 + this.rng() * 4;
       } else if (weather.campVitalityMode === 'resting' && !isRainy) {
         v.state = 'resting';
-        v.targetX = idx === 0 ? LANDMARKS.tentFlapX + 5 : LANDMARKS.cabinDoorX - 4;
+        v.targetX = idx === 0 ? LANDMARKS.tentFlapX + 8 : LANDMARKS.cabinDoorX - 6;
         v.stateTimer = 5 + this.rng() * 4;
       } else {
         v.state = 'walking';
@@ -1547,17 +1755,17 @@ export class TerrariumSim {
       if (isRainy) {
         a.state = 'sheltering';
         if (a.kind === 'fox') {
-          a.targetX = this.tier >= 1 ? LANDMARKS.cabinAwningX : LANDMARKS.tentFlapX - 1;
+          a.targetX = this.tier >= 1 ? LANDMARKS.cabinAwningX : LANDMARKS.tentFlapX - 2;
           a.targetY = getGroundY(a.targetX);
         } else if (a.kind === 'camp_dog' || a.kind === 'deer') {
           a.targetX = LANDMARKS.cabinRightAwningX;
           a.targetY = getGroundY(a.targetX);
         } else if (a.kind === 'songbird') {
-          a.targetX = this.tier >= 1 ? 71 : 47;
-          a.targetY = this.tier >= 1 ? getGroundY(80) - 10 : getGroundY(49) - 5;
+          a.targetX = this.tier >= 1 ? 109 : 72;
+          a.targetY = this.tier >= 1 ? getGroundY(121) - 16 : getGroundY(76) - 8;
         } else {
-          a.targetX = this.tier >= 3 ? 115 : 86;
-          a.targetY = this.tier >= 3 ? getGroundY(118) - 14 : getGroundY(80) - 10;
+          a.targetX = this.tier >= 3 ? 174 : 132;
+          a.targetY = this.tier >= 3 ? getGroundY(180) - 22 : getGroundY(121) - 16;
         }
         a.stateTimer = 4;
       } else if (a.state === 'sheltering') {
@@ -1571,21 +1779,21 @@ export class TerrariumSim {
   private pickWalkTarget(role: VillagerRole): number {
     const r = this.rng();
     if (this.tier === 0) {
-      return 38 + Math.round(r * 34);
+      return 56 + Math.round(r * 54);
     }
     switch (role) {
       case 'gardener':
-        return this.tier >= 2 ? 33 + Math.round(r * 24) : 42 + Math.round(r * 40);
+        return this.tier >= 2 ? 48 + Math.round(r * 38) : 64 + Math.round(r * 62);
       case 'stroller':
-        return this.tier >= 3 ? 84 + Math.round(r * 38) : 60 + Math.round(r * 40);
+        return this.tier >= 3 ? 128 + Math.round(r * 58) : 92 + Math.round(r * 58);
       case 'builder':
-        return 56 + Math.round(r * 38);
+        return 86 + Math.round(r * 56);
       case 'keeper':
-        return 54 + Math.round(r * 30);
+        return 82 + Math.round(r * 46);
       case 'explorer':
       default: {
-        const maxX = this.tier >= 3 ? LANDMARKS.walkMaxX - 4 : 92;
-        return 38 + Math.round(r * (maxX - 38));
+        const maxX = this.tier >= 3 ? LANDMARKS.walkMaxX - 6 : 142;
+        return 56 + Math.round(r * (maxX - 56));
       }
     }
   }
@@ -1593,13 +1801,24 @@ export class TerrariumSim {
   private pickCompanionExploreX(): number {
     const r = this.rng();
     if (this.tier >= 3) {
-      // Cross bridge, visit cabin, garden, or clearing
-      return 38 + Math.round(r * 76);
+      return 56 + Math.round(r * 116);
     }
     if (this.tier >= 1) {
-      return 40 + Math.round(r * 52);
+      return 60 + Math.round(r * 80);
     }
-    return 40 + Math.round(r * 34);
+    return 60 + Math.round(r * 52);
+  }
+
+  private getOwlPerches(): Array<[number, number]> {
+    const perches: Array<[number, number]> = [
+      [48, getGroundY(48) - 21],
+      [76, getGroundY(76) - 14],
+    ];
+    if (this.tier >= 1) perches.push([121, getGroundY(121) - 25]);
+    if (this.tier >= 2) perches.push([56, getGroundY(56) - 16]);
+    if (this.tier >= 3) perches.push([180, getGroundY(180) - 29]);
+    if (this.tier >= 4) perches.push([96, getGroundY(96) - 44]);
+    return perches;
   }
 
   private stepCompanion(
@@ -1609,7 +1828,7 @@ export class TerrariumSim {
     isToughDay = false
   ): void {
     const c = this.companion;
-    c.animPhase += dt * 6.5;
+    c.animPhase += dt * 7.2;
 
     if (c.emoteTimer > 0) {
       c.emoteTimer = Math.max(0, c.emoteTimer - dt);
@@ -1622,10 +1841,10 @@ export class TerrariumSim {
       c.puddleSplashCooldown = Math.max(0, c.puddleSplashCooldown - dt);
     }
 
-    // Simple snappy pixel hop physics
+    // Snappy squash-and-stretch hop physics scaled for 240x156
     if (c.hopOffset < 0 || c.hopVel !== 0) {
       c.hopOffset += c.hopVel * dt;
-      c.hopVel += 88 * dt;
+      c.hopVel += 135 * dt;
       if (c.hopOffset >= 0) {
         c.hopOffset = 0;
         c.hopVel = 0;
@@ -1637,21 +1856,20 @@ export class TerrariumSim {
     const isWaitingAway =
       decay ? !isRestoring && (decay.stage === 'quiet_overgrowth' || decay.stage === 'weathered') : false;
 
-    // 1. Ruins (Away 7+ days): curled asleep beside cold ash pit
     if (isRuins) {
       c.state = 'ruins_nap';
-      c.targetX = LANDMARKS.campfireX - 4;
+      c.targetX = LANDMARKS.campfireX - 7;
       const dx = c.targetX - c.x;
-      if (Math.abs(dx) > 0.8) {
+      if (Math.abs(dx) > 1.0) {
         c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 7 * dt);
+        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 11 * dt);
       } else {
         c.x = c.targetX;
         c.facing = 1;
         c.stateTimer -= dt;
         if (c.stateTimer <= 0) {
           c.emote = 'zzz';
-          c.emoteTimer = 1.8;
+          c.emoteTimer = 1.9;
           c.stateTimer = 5.5 + this.rng() * 3.0;
         }
       }
@@ -1659,20 +1877,19 @@ export class TerrariumSim {
       return;
     }
 
-    // 2. First return restoration: joyfully helping clear vines with sparkle bursts!
     if (isRestoring) {
       c.state = 'restoring_help';
       const dx = c.targetX - c.x;
-      if (Math.abs(dx) > 1.2) {
+      if (Math.abs(dx) > 1.6) {
         c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 14 * dt);
+        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 21 * dt);
         if (c.hopOffset === 0 && this.rng() < dt * 1.4) {
-          c.hopVel = -16;
+          c.hopVel = -26;
         }
       } else {
         c.stateTimer -= dt;
         if (this.rng() < dt * 2.2) {
-          this.spawnCompanionSparkles(c.x, c.y - 3, 2);
+          this.spawnCompanionSparkles(c.x, c.y - 5, 2);
         }
         if (c.emote === null && this.rng() < dt * 1.6) {
           c.emote = 'sparkle';
@@ -1687,14 +1904,13 @@ export class TerrariumSim {
       return;
     }
 
-    // 3. Away 2–6 days (Overgrowth / Weathered): sitting quietly at front edge of cobblestone path looking outward
     if (isWaitingAway) {
       c.state = 'waiting_path';
-      c.targetX = 50;
+      c.targetX = 76;
       const dx = c.targetX - c.x;
-      if (Math.abs(dx) > 0.8) {
+      if (Math.abs(dx) > 1.0) {
         c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 8 * dt);
+        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 12 * dt);
       } else {
         c.x = c.targetX;
         c.facing = 1;
@@ -1703,14 +1919,13 @@ export class TerrariumSim {
       return;
     }
 
-    // 4. Tough Day (any logged pillar <= 2 today): curls up right beside lit hearth or cabin glow with ♥
     if (isToughDay) {
       c.state = 'hearth_comfort';
-      const comfortX = this.tier >= 1 ? LANDMARKS.campfireX + 5 : LANDMARKS.campfireX + 3;
+      const comfortX = this.tier >= 1 ? LANDMARKS.campfireX + 8 : LANDMARKS.campfireX + 6;
       const dx = comfortX - c.x;
-      if (Math.abs(dx) > 0.9) {
+      if (Math.abs(dx) > 1.2) {
         c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 10.5 * dt);
+        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 16 * dt);
       } else {
         c.x = comfortX;
         c.facing = -1;
@@ -1725,13 +1940,12 @@ export class TerrariumSim {
       return;
     }
 
-    // 5. Storm sheltering (not tough day): stays cozy near cabin awning or tent flap
     if (weather.skyCondition === 'storm') {
       const shelterX = this.tier >= 1 ? LANDMARKS.cabinAwningX : LANDMARKS.tentFlapX;
       const dx = shelterX - c.x;
-      if (Math.abs(dx) > 1.0) {
+      if (Math.abs(dx) > 1.2) {
         c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 14 * dt);
+        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 21 * dt);
       } else {
         c.x = shelterX;
         c.state = 'curled';
@@ -1740,27 +1954,58 @@ export class TerrariumSim {
       return;
     }
 
-    // 6. Active joyful / steady camp life: chase fireflies, splash puddles, owl glide, or trot bridge/garden
+    // Owl swooping gracefully between tree branches & cabin roofs when exploring
+    if (c.species === 'owl') {
+      if (c.state === 'perched' || c.state === 'curled') {
+        c.stateTimer -= dt;
+        if (c.stateTimer <= 0) {
+          const perches = this.getOwlPerches();
+          const chosen = perches[Math.floor(this.rng() * perches.length)];
+          c.state = 'trotting';
+          c.targetX = chosen[0];
+          c.targetY = chosen[1];
+          c.stateTimer = 3.5;
+        }
+        return;
+      }
+      const dx = c.targetX - c.x;
+      const dy = c.targetY - c.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 2.2) {
+        c.x = c.targetX;
+        c.y = c.targetY;
+        c.state = 'perched';
+        c.stateTimer = 2.8 + this.rng() * 2.8;
+      } else {
+        c.facing = dx >= 0 ? 1 : -1;
+        const speed = weather.campVitalityMode === 'thriving' ? 28 : 22;
+        const stepDist = Math.min(dist, speed * dt);
+        c.x += (dx / dist) * stepDist;
+        c.y += (dy / dist) * stepDist - Math.sin((dist / 80) * Math.PI) * 0.25;
+      }
+      return;
+    }
+
     const speed =
       c.state === 'firefly_chase'
-        ? 13.5
+        ? 20.5
         : weather.campVitalityMode === 'thriving'
-          ? 12.5
+          ? 18.5
           : weather.campVitalityMode === 'resting'
-            ? 7.5
-            : 10.2;
+            ? 11.5
+            : 15.5;
 
     if (c.state === 'curled' || c.state === 'perched') {
       c.stateTimer -= dt;
       if (c.stateTimer <= 0) {
         if (weather.atmosphereMode === 'radiant' && weather.fireflies && this.rng() < 0.7) {
           c.state = 'firefly_chase';
-          c.targetX = 48 + Math.round(this.rng() * 52);
+          c.targetX = 72 + Math.round(this.rng() * 82);
           c.stateTimer = 3.2 + this.rng() * 2.0;
         } else if (this.groundMoisture >= 0.35 && this.rng() < 0.65) {
           const basin = PUDDLE_BASINS[Math.floor(this.rng() * PUDDLE_BASINS.length)];
           c.state = 'puddle_splash';
-          c.targetX = basin.x + Math.round((this.rng() - 0.5) * 4);
+          c.targetX = basin.x + Math.round((this.rng() - 0.5) * 6);
           c.stateTimer = 3.0 + this.rng() * 2.0;
         } else {
           c.state = 'trotting';
@@ -1773,27 +2018,27 @@ export class TerrariumSim {
     }
 
     const dx = c.targetX - c.x;
-    if (Math.abs(dx) <= 1.1) {
+    if (Math.abs(dx) <= 1.5) {
       c.x = c.targetX;
       if (c.state === 'firefly_chase') {
-        if (c.hopOffset === 0) c.hopVel = -19;
+        if (c.hopOffset === 0) c.hopVel = -29;
         c.emote = 'sparkle';
-        c.emoteTimer = 1.2;
-        c.targetX = 44 + Math.round(this.rng() * 58);
+        c.emoteTimer = 1.3;
+        c.targetX = 68 + Math.round(this.rng() * 88);
         c.stateTimer -= 1.2;
         if (c.stateTimer <= 0) {
           c.state = 'curled';
           c.stateTimer = 2.2 + this.rng() * 2.0;
         }
       } else if (c.state === 'puddle_splash') {
-        if (c.hopOffset === 0) c.hopVel = -17;
+        if (c.hopOffset === 0) c.hopVel = -26;
         this.maybeSpawnFootstepPuddleSplash(c.x, c.y);
         c.state = 'trotting';
         c.targetX = this.pickCompanionExploreX();
         c.stateTimer = 2.4 + this.rng() * 2.0;
       } else {
-        c.state = c.species === 'owl' ? 'perched' : 'curled';
-        c.stateTimer = 2.2 + this.rng() * 2.8;
+        c.state = 'curled';
+        c.stateTimer = 2.4 + this.rng() * 2.8;
       }
     } else {
       c.facing = dx > 0 ? 1 : -1;
@@ -1802,20 +2047,14 @@ export class TerrariumSim {
         Math.min(LANDMARKS.walkMaxX, c.x + Math.sign(dx) * Math.min(Math.abs(dx), speed * dt))
       );
       if (c.species === 'sprout' && c.hopOffset === 0 && this.rng() < dt * 2.4) {
-        c.hopVel = -14;
+        c.hopVel = -22;
       }
       if (c.puddleSplashCooldown === 0 && this.maybeSpawnFootstepPuddleSplash(c.x, c.y)) {
         c.puddleSplashCooldown = 0.45;
       }
     }
 
-    // Owls float slightly higher while gliding between spots
-    const surfaceY = getWalkSurfaceY(Math.round(c.x), this.tier);
-    if (c.species === 'owl' && Math.abs(c.targetX - c.x) > 4) {
-      c.y = surfaceY - 5 + Math.sin(this.elapsedTime * 6) * 1.2;
-    } else {
-      c.y = surfaceY;
-    }
+    c.y = getWalkSurfaceY(Math.round(c.x), this.tier);
   }
 
   private stepVillagers(dt: number, weather: WeatherState, decay?: DecayState): void {
@@ -1826,10 +2065,10 @@ export class TerrariumSim {
 
     const baseSpeed =
       weather.campVitalityMode === 'thriving' || isRestoring
-        ? 11.5
+        ? 17.5
         : weather.campVitalityMode === 'resting'
-          ? 5.2
-          : 8.5;
+          ? 8.0
+          : 13.0;
 
     for (let i = 0; i < this.villagers.length; i += 1) {
       const v = this.villagers[i];
@@ -1844,15 +2083,15 @@ export class TerrariumSim {
 
       if (v.state === 'restoring') {
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) > 1.2) {
+        if (Math.abs(dx) > 1.8) {
           v.facing = dx > 0 ? 1 : -1;
           v.x += Math.sign(dx) * Math.min(Math.abs(dx), baseSpeed * dt);
-          v.walkPhase += dt * 7;
+          v.walkPhase += dt * 7.5;
         } else {
           v.stateTimer -= dt;
           if (v.emote === null && this.rng() < dt * 1.4) {
             v.emote = 'sparkle';
-            v.emoteTimer = 1.1;
+            v.emoteTimer = 1.2;
           }
           if (v.stateTimer <= 0) {
             v.targetX = this.pickRepairTarget();
@@ -1867,14 +2106,14 @@ export class TerrariumSim {
         if (v.indoors) continue;
         const speed = baseSpeed * 1.45;
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) <= 1.2) {
+        if (Math.abs(dx) <= 1.8) {
           v.x = v.targetX;
           v.indoors = true;
           v.hasUmbrella = false;
         } else {
           v.facing = dx > 0 ? 1 : -1;
           v.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
-          v.walkPhase += dt * 9;
+          v.walkPhase += dt * 9.5;
           if (v.puddleSplashCooldown === 0 && this.maybeSpawnFootstepPuddleSplash(v.x, v.y)) {
             v.puddleSplashCooldown = 0.55;
           }
@@ -1885,28 +2124,28 @@ export class TerrariumSim {
 
       if (v.onTowerDeck && this.tier >= 4) {
         v.stateTimer -= dt;
-        const deckMin = LANDMARKS.watchtowerX - 2;
-        const deckMax = LANDMARKS.watchtowerX + 2;
+        const deckMin = LANDMARKS.watchtowerX - 3;
+        const deckMax = LANDMARKS.watchtowerX + 3;
         if (v.stateTimer <= 0) {
           v.targetX = this.rng() < 0.5 ? deckMin : deckMax;
           v.stateTimer = 2.5 + this.rng() * 3;
         }
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) > 0.3) {
+        if (Math.abs(dx) > 0.4) {
           v.facing = dx > 0 ? 1 : -1;
-          v.x += Math.sign(dx) * Math.min(Math.abs(dx), 4 * dt);
-          v.walkPhase += dt * 4;
+          v.x += Math.sign(dx) * Math.min(Math.abs(dx), 5.5 * dt);
+          v.walkPhase += dt * 4.5;
         }
-        v.y = getGroundY(LANDMARKS.watchtowerX) - 21;
+        v.y = getGroundY(LANDMARKS.watchtowerX) - 31;
         continue;
       }
 
       if (v.state === 'campfire') {
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) > 0.9) {
+        if (Math.abs(dx) > 1.4) {
           v.facing = dx > 0 ? 1 : -1;
           v.x += Math.sign(dx) * Math.min(Math.abs(dx), baseSpeed * dt);
-          v.walkPhase += dt * 6;
+          v.walkPhase += dt * 6.5;
         } else {
           v.facing = LANDMARKS.campfireX >= v.x ? 1 : -1;
           v.stateTimer -= dt;
@@ -1928,10 +2167,10 @@ export class TerrariumSim {
 
       if (v.state === 'resting') {
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) > 1.0) {
+        if (Math.abs(dx) > 1.5) {
           v.facing = dx > 0 ? 1 : -1;
           v.x += Math.sign(dx) * Math.min(Math.abs(dx), baseSpeed * dt);
-          v.walkPhase += dt * 4;
+          v.walkPhase += dt * 4.5;
         } else {
           v.stateTimer -= dt;
           if (v.stateTimer <= 0) {
@@ -1946,10 +2185,10 @@ export class TerrariumSim {
 
       if (v.state === 'working') {
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) > 1.0) {
+        if (Math.abs(dx) > 1.5) {
           v.facing = dx > 0 ? 1 : -1;
           v.x += Math.sign(dx) * Math.min(Math.abs(dx), baseSpeed * dt);
-          v.walkPhase += dt * 6;
+          v.walkPhase += dt * 6.5;
         } else {
           v.stateTimer -= dt;
           if (v.emote === null && this.rng() < dt * 0.9) {
@@ -1969,7 +2208,7 @@ export class TerrariumSim {
       if (v.state === 'walking') {
         const speed = v.hasUmbrella ? baseSpeed * 1.35 : baseSpeed;
         const dx = v.targetX - v.x;
-        if (Math.abs(dx) <= 1.0) {
+        if (Math.abs(dx) <= 1.5) {
           v.x = v.targetX;
           v.state = 'idling';
           v.stateTimer = isRainy ? 0.6 + this.rng() * 0.9 : 1.5 + this.rng() * 2.4;
@@ -1979,7 +2218,7 @@ export class TerrariumSim {
             LANDMARKS.walkMinX,
             Math.min(LANDMARKS.walkMaxX, v.x + Math.sign(dx) * Math.min(Math.abs(dx), speed * dt))
           );
-          v.walkPhase += dt * (v.hasUmbrella ? 8.5 : 6.2);
+          v.walkPhase += dt * (v.hasUmbrella ? 9.0 : 6.8);
           if (v.puddleSplashCooldown === 0 && this.maybeSpawnFootstepPuddleSplash(v.x, v.y)) {
             v.puddleSplashCooldown = 0.6;
           }
@@ -1993,7 +2232,7 @@ export class TerrariumSim {
             v.stateTimer = 5 + this.rng() * 4;
           } else if (v.role === 'gardener' && this.tier >= 2 && !isRainy && this.rng() < 0.5) {
             v.state = 'working';
-            v.targetX = LANDMARKS.greenhouseDoorX + Math.round((this.rng() - 0.5) * 6);
+            v.targetX = LANDMARKS.greenhouseDoorX + Math.round((this.rng() - 0.5) * 10);
             v.stateTimer = 3.2 + this.rng() * 2.2;
           } else {
             v.state = 'walking';
@@ -2012,7 +2251,7 @@ export class TerrariumSim {
       for (let j = i + 1; j < this.villagers.length; j += 1) {
         const b = this.villagers[j];
         if (b.indoors || b.onTowerDeck || b.waveCooldown > 0) continue;
-        if (Math.abs(a.x - b.x) < 5.5) {
+        if (Math.abs(a.x - b.x) < 8.5) {
           a.emote = 'wave';
           a.emoteTimer = 1.2;
           a.waveCooldown = 12;
@@ -2030,7 +2269,7 @@ export class TerrariumSim {
     const isRuins = decay ? !decay.isRestoring && decay.decayLevel >= 0.85 : false;
 
     for (const a of this.animals) {
-      a.animPhase += dt * 6;
+      a.animPhase += dt * 7;
       if (a.emoteTimer > 0) {
         a.emoteTimer = Math.max(0, a.emoteTimer - dt);
         if (a.emoteTimer === 0) a.emote = null;
@@ -2042,9 +2281,9 @@ export class TerrariumSim {
       if (a.kind === 'fox' || a.kind === 'camp_dog' || a.kind === 'deer') {
         if (a.state === 'sheltering') {
           const dx = a.targetX - a.x;
-          if (Math.abs(dx) > 0.9) {
+          if (Math.abs(dx) > 1.4) {
             a.facing = dx > 0 ? 1 : -1;
-            a.x += Math.sign(dx) * Math.min(Math.abs(dx), 15 * dt);
+            a.x += Math.sign(dx) * Math.min(Math.abs(dx), 22 * dt);
             if (a.puddleSplashCooldown === 0 && this.maybeSpawnFootstepPuddleSplash(a.x, a.y)) {
               a.puddleSplashCooldown = 0.5;
             }
@@ -2056,12 +2295,12 @@ export class TerrariumSim {
         }
 
         if (a.state === 'trotting') {
-          const speed = a.kind === 'deer' ? 6.5 : isThriving ? 13 : 9.5;
+          const speed = a.kind === 'deer' ? 10 : isThriving ? 19 : 14;
           const dx = a.targetX - a.x;
-          if (Math.abs(dx) <= 1.0) {
+          if (Math.abs(dx) <= 1.5) {
             a.x = a.targetX;
-            a.state = 'curled';
-            a.stateTimer = 2.6 + this.rng() * 3.5;
+            a.state = a.kind === 'deer' && this.rng() < 0.65 ? 'grazing' : 'curled';
+            a.stateTimer = 2.8 + this.rng() * 3.5;
           } else {
             a.facing = dx > 0 ? 1 : -1;
             a.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
@@ -2072,10 +2311,16 @@ export class TerrariumSim {
         } else {
           a.stateTimer -= dt;
           if (a.stateTimer <= 0 && weather.campVitalityMode !== 'resting' && !isRuins) {
-            a.state = 'trotting';
-            const minX = a.kind === 'fox' ? 36 : a.kind === 'deer' ? 88 : 62;
-            const maxX = a.kind === 'fox' ? (this.tier >= 1 ? 86 : 68) : a.kind === 'deer' ? 124 : 120;
-            a.targetX = minX + Math.round(this.rng() * (maxX - minX));
+            if (a.kind === 'deer' && a.state === 'curled' && this.rng() < 0.45) {
+              a.state = 'grazing';
+              a.stateTimer = 2.6 + this.rng() * 2.2;
+            } else {
+              a.state = 'trotting';
+              const minX = a.kind === 'fox' ? 54 : a.kind === 'deer' ? 132 : 94;
+              const maxX =
+                a.kind === 'fox' ? (this.tier >= 1 ? 130 : 102) : a.kind === 'deer' ? 188 : 182;
+              a.targetX = minX + Math.round(this.rng() * (maxX - minX));
+            }
           }
         }
         a.y = getWalkSurfaceY(Math.round(a.x), this.tier);
@@ -2086,9 +2331,9 @@ export class TerrariumSim {
         const dx = a.targetX - a.x;
         const dy = a.targetY - a.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 1.2) {
+        if (dist > 1.8) {
           a.facing = dx >= 0 ? 1 : -1;
-          const stepDist = Math.min(dist, 24 * dt);
+          const stepDist = Math.min(dist, 34 * dt);
           a.x += (dx / dist) * stepDist;
           a.y += (dy / dist) * stepDist;
         } else {
@@ -2102,41 +2347,53 @@ export class TerrariumSim {
         const dx = a.targetX - a.x;
         const dy = a.targetY - a.y;
         const dist = Math.hypot(dx, dy);
-        const flySpeed = isThriving ? 23 : 17;
-        if (dist <= 1.6) {
+        const flySpeed = isThriving ? 34 : 26;
+        if (dist <= 2.4) {
           a.x = a.targetX;
           a.y = a.targetY;
           if (a.kind === 'gliding_bird' && !isRainy && this.rng() < 0.65) {
-            a.targetX = a.x > 80 ? 38 + Math.round(this.rng() * 24) : 96 + Math.round(this.rng() * 26);
-            a.targetY = 18 + Math.round(this.rng() * 14);
+            a.targetX =
+              a.x > DOME_CX ? 56 + Math.round(this.rng() * 36) : 144 + Math.round(this.rng() * 40);
+            a.targetY = 26 + Math.round(this.rng() * 22);
           } else {
             a.state = 'perched';
-            a.stateTimer = 2.0 + this.rng() * 3.0;
+            a.perchHopsLeft = 2;
+            a.stateTimer = 1.2 + this.rng() * 1.4;
           }
         } else {
           a.facing = dx >= 0 ? 1 : -1;
           const stepDist = Math.min(dist, flySpeed * dt);
           a.x += (dx / dist) * stepDist;
-          a.y += (dy / dist) * stepDist + Math.sin(this.elapsedTime * 5 + a.animPhase) * 0.08;
+          a.y += (dy / dist) * stepDist + Math.sin(this.elapsedTime * 5.5 + a.animPhase) * 0.14;
         }
       } else {
         a.stateTimer -= dt;
         if (a.stateTimer <= 0 && !isRainy && !isRuins) {
-          const flyChance = isThriving ? 0.78 : weather.campVitalityMode === 'resting' ? 0.25 : 0.55;
-          if (this.rng() < flyChance) {
-            a.state = 'flying';
-            if (this.rng() < 0.55) {
-              a.targetX = a.x > 80 ? 40 + Math.round(this.rng() * 26) : 94 + Math.round(this.rng() * 26);
-              a.targetY = 20 + Math.round(this.rng() * 14);
-            } else {
-              const perches = this.getRoofPerches();
-              const chosen = perches[Math.floor(this.rng() * perches.length)];
-              a.targetX = chosen[0];
-              a.targetY = chosen[1];
-            }
-          } else {
+          // Songbirds hop twice while perched before launching cleanly into arched flight
+          if (a.perchHopsLeft > 0) {
+            a.perchHopsLeft -= 1;
             a.facing = a.facing === 1 ? -1 : 1;
-            a.stateTimer = 1.6 + this.rng() * 2.2;
+            a.stateTimer = 0.75 + this.rng() * 0.7;
+          } else {
+            const flyChance = isThriving ? 0.8 : weather.campVitalityMode === 'resting' ? 0.25 : 0.58;
+            if (this.rng() < flyChance) {
+              a.state = 'flying';
+              if (this.rng() < 0.55) {
+                a.targetX =
+                  a.x > DOME_CX
+                    ? 60 + Math.round(this.rng() * 38)
+                    : 142 + Math.round(this.rng() * 38);
+                a.targetY = 28 + Math.round(this.rng() * 20);
+              } else {
+                const perches = this.getRoofPerches();
+                const chosen = perches[Math.floor(this.rng() * perches.length)];
+                a.targetX = chosen[0];
+                a.targetY = chosen[1];
+              }
+            } else {
+              a.perchHopsLeft = 2;
+              a.stateTimer = 1.4 + this.rng() * 1.8;
+            }
           }
         }
       }
@@ -2144,11 +2401,11 @@ export class TerrariumSim {
   }
 
   private getRoofPerches(): Array<[number, number]> {
-    const perches: Array<[number, number]> = [[50, getGroundY(50) - 9]];
-    if (this.tier >= 1) perches.push([79, getGroundY(80) - 16]);
-    if (this.tier >= 2) perches.push([37, getGroundY(38) - 9]);
-    if (this.tier >= 3) perches.push([118, getGroundY(118) - 19]);
-    if (this.tier >= 4) perches.push([62, getGroundY(62) - 29]);
+    const perches: Array<[number, number]> = [[76, getGroundY(76) - 14]];
+    if (this.tier >= 1) perches.push([121, getGroundY(121) - 25]);
+    if (this.tier >= 2) perches.push([56, getGroundY(56) - 16]);
+    if (this.tier >= 3) perches.push([180, getGroundY(180) - 29]);
+    if (this.tier >= 4) perches.push([96, getGroundY(96) - 44]);
     return perches;
   }
 
@@ -2156,138 +2413,237 @@ export class TerrariumSim {
     const isRainy = weather.skyCondition === 'drizzle' || weather.skyCondition === 'storm';
     const decay = evolution?.decay;
     const season = evolution?.season;
+    const isRuins = decay ? !decay.isRestoring && decay.decayLevel >= 0.85 : false;
+    const isWeathered = decay ? !decay.isRestoring && decay.decayLevel >= 0.55 : false;
 
     // 1. Raindrop puddle & pond splashes
     if (isRainy) {
       this.splashTimer -= dt;
-      const interval = weather.skyCondition === 'storm' ? 0.12 : 0.28;
+      const interval = weather.skyCondition === 'storm' ? 0.1 : 0.24;
       if (this.splashTimer <= 0) {
         this.splashTimer = interval * (0.7 + this.rng() * 0.6);
         const roll = this.rng();
         if (this.groundMoisture >= 0.35 && roll < 0.48) {
           const basin = PUDDLE_BASINS[Math.floor(this.rng() * PUDDLE_BASINS.length)];
           const hw = getPuddleHalfWidth(basin, this.groundMoisture);
-          const sx = basin.x + Math.round((this.rng() - 0.5) * Math.max(2, hw * 2));
+          const sx = basin.x + Math.round((this.rng() - 0.5) * Math.max(3, hw * 2));
           const sy = getGroundY(basin.x);
           this.splashes.push({ x: sx, y: sy, age: 0, maxAge: 0.38, isPond: false });
-        } else if (this.tier >= 2 && roll < 0.8) {
-          const sx = 95 + Math.round(this.rng() * 16);
+          this.pondRipples.push({ x: sx, y: sy, age: 0, maxAge: 0.65, maxRadius: Math.min(4, hw) });
+        } else if (this.tier >= 2 && roll < 0.82) {
+          const sx = 144 + Math.round(this.rng() * 25);
           const sy = getGroundY(LANDMARKS.pondCenterX);
           this.splashes.push({ x: sx, y: sy, age: 0, maxAge: 0.38, isPond: true });
+          this.pondRipples.push({ x: sx, y: sy, age: 0, maxAge: 0.72, maxRadius: 4 });
         } else {
-          const sx = 36 + Math.round(this.rng() * 86);
+          const sx = 52 + Math.round(this.rng() * 134);
           this.splashes.push({ x: sx, y: getGroundY(sx), age: 0, maxAge: 0.34, isPond: false });
         }
-        if (this.splashes.length > 18) this.splashes.shift();
+        if (this.splashes.length > 26) this.splashes.shift();
+        if (this.pondRipples.length > 12) this.pondRipples.shift();
       }
     }
-    this.splashes = this.splashes
-      .map((s) => ({ ...s, age: s.age + dt }))
-      .filter((s) => s.age < s.maxAge);
+    for (let i = 0; i < this.splashes.length; i += 1) this.splashes[i].age += dt;
+    compactAged(this.splashes);
 
-    // 2. Pond & puddle ripples
+    // 2. Pond & puddle ripples + splash crowns
     if (this.tier >= 2) {
       this.pondRippleTimer -= dt;
       if (this.pondRippleTimer <= 0) {
-        this.pondRippleTimer = 1.8 + this.rng() * 2.2;
-        const rx = 97 + Math.round(this.rng() * 12);
+        this.pondRippleTimer = 1.6 + this.rng() * 2.0;
+        const rx = 146 + Math.round(this.rng() * 22);
         const ry = getGroundY(LANDMARKS.pondCenterX) + (this.rng() < 0.5 ? 0 : 1);
-        this.pondRipples.push({ x: rx, y: ry, age: 0, maxAge: 0.9, maxRadius: 2 });
-        if (this.pondRipples.length > 6) this.pondRipples.shift();
+        this.pondRipples.push({ x: rx, y: ry, age: 0, maxAge: 0.95, maxRadius: 4 });
+        if (this.pondRipples.length > 12) this.pondRipples.shift();
       }
     }
-    this.pondRipples = this.pondRipples
-      .map((r) => ({ ...r, age: r.age + dt }))
-      .filter((r) => r.age < r.maxAge);
+    for (let i = 0; i < this.pondRipples.length; i += 1) this.pondRipples[i].age += dt;
+    compactAged(this.pondRipples);
 
-    // 3. Leaping pond fish parabola + landing splash
-    const nextFish: LeapingFish[] = [];
-    for (const f of this.leapingFish) {
-      const nextAge = f.age + dt;
-      const nextVy = f.vy + 74 * dt;
-      const nextX = f.x + f.vx * dt;
-      const nextY = f.y + f.vy * dt;
-      let landed = f.landed;
-      if (!landed && nextVy > 0 && nextY >= f.startY) {
-        landed = true;
-        this.splashes.push({ x: Math.round(nextX), y: f.startY, age: 0, maxAge: 0.4, isPond: true });
-        this.pondRipples.push({ x: Math.round(nextX), y: f.startY, age: 0, maxAge: 0.9, maxRadius: 4 });
+    for (let i = 0; i < this.splashCrowns.length; i += 1) this.splashCrowns[i].age += dt;
+    compactAged(this.splashCrowns);
+
+    // 3. Leaping pond fish parabola + landing splash crown
+    let fishWrite = 0;
+    for (let i = 0; i < this.leapingFish.length; i += 1) {
+      const f = this.leapingFish[i];
+      f.age += dt;
+      f.vy += 112 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      if (!f.landed && f.vy > 0 && f.y >= f.startY) {
+        f.landed = true;
+        this.splashes.push({ x: Math.round(f.x), y: f.startY, age: 0, maxAge: 0.42, isPond: true });
+        this.splashCrowns.push({ x: Math.round(f.x), y: f.startY, age: 0, maxAge: 0.42 });
+        this.pondRipples.push({ x: Math.round(f.x), y: f.startY, age: 0, maxAge: 1.0, maxRadius: 7 });
       }
-      if (nextAge < f.maxAge && !landed) {
-        nextFish.push({ ...f, x: nextX, y: nextY, vy: nextVy, age: nextAge, landed });
+      if (f.age < f.maxAge && !f.landed) {
+        this.leapingFish[fishWrite] = f;
+        fishWrite += 1;
       }
     }
-    this.leapingFish = nextFish;
+    this.leapingFish.length = fishWrite;
 
-    // 4. Cozy tapped chimney smoke rings
-    this.chimneyPuffs = this.chimneyPuffs
-      .map((p) => ({ ...p, age: p.age + dt, y: p.y - 6.5 * dt, x: p.x + Math.sin(p.age * 3) * 2 * dt }))
-      .filter((p) => p.age < p.maxAge);
+    // 4. Billowing multi-puff chimney smoke (continuous ambient + tapped rings, drifted by windStrength)
+    if (this.tier >= 1 && !isRuins && (!isWeathered || decay?.isRestoring)) {
+      const activeHearth =
+        this.blend.hearthGlow > 0.35 &&
+        (this.getIndoorsCount() > 0 ||
+          weather.campVitalityMode === 'resting' ||
+          isRainy ||
+          this.lanternPulseTimer > 0 ||
+          season === 'winter' ||
+          season === 'autumn' ||
+          Boolean(decay?.isRestoring));
+      this.chimneyAmbientTimer -= dt;
+      if (this.chimneyAmbientTimer <= 0) {
+        this.chimneyAmbientTimer = activeHearth ? 0.36 + this.rng() * 0.22 : 0.72 + this.rng() * 0.35;
+        const by = getGroundY(121);
+        this.chimneyPuffs.push({
+          x: 130 + (this.rng() - 0.5) * 1.2,
+          y: by - 31,
+          age: 0,
+          maxAge: activeHearth ? 2.4 : 1.9,
+          isRing: false,
+        });
+        if (this.chimneyPuffs.length > 18) this.chimneyPuffs.shift();
+      }
+    }
+    for (let i = 0; i < this.chimneyPuffs.length; i += 1) {
+      const p = this.chimneyPuffs[i];
+      p.age += dt;
+      p.y -= (p.isRing ? 10.5 : 8.2) * dt;
+      p.x += (this.windStrength * 8.5 + Math.sin(p.age * 3.4) * 2.2) * dt;
+    }
+    compactAged(this.chimneyPuffs);
 
-    // 5. Tapped hearth spark burst
-    this.hearthSparks = this.hearthSparks
-      .map((s) => ({
-        ...s,
-        age: s.age + dt,
-        x: s.x + s.vx * dt,
-        y: s.y + s.vy * dt,
-        vy: s.vy + 14 * dt,
-      }))
-      .filter((s) => s.age < s.maxAge);
+    // 5. Hearth embers/sparks rising along wind currents
+    for (let i = 0; i < this.hearthSparks.length; i += 1) {
+      const s = this.hearthSparks[i];
+      s.age += dt;
+      s.x += (s.vx + this.windStrength * 7) * dt;
+      s.y += s.vy * dt;
+      s.vy += 18 * dt;
+    }
+    compactAged(this.hearthSparks);
 
     // 6. Tactile check-in pulse sparks
-    this.checkInSparks = this.checkInSparks
-      .map((s) => ({
-        ...s,
-        age: s.age + dt,
-        x: s.x + s.vx * dt,
-        y: s.y + s.vy * dt,
-        vy: s.vy + 12 * dt,
-      }))
-      .filter((s) => s.age < s.maxAge);
+    for (let i = 0; i < this.checkInSparks.length; i += 1) {
+      const s = this.checkInSparks[i];
+      s.age += dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy += 15 * dt;
+    }
+    compactAged(this.checkInSparks);
 
     // 7. Active restoration sweeping/repair sparkle pixels
     if (decay?.isRestoring) {
       this.repairSparkTimer -= dt;
       if (this.repairSparkTimer <= 0) {
-        this.repairSparkTimer = 0.24 + this.rng() * 0.22;
-        const restorers = this.villagers.filter((v) => v.state === 'restoring' && !v.indoors);
-        const actor = restorers.length > 0 ? restorers[Math.floor(this.rng() * restorers.length)] : null;
+        this.repairSparkTimer = 0.2 + this.rng() * 0.2;
+        let actor: VillagerEntity | null = null;
+        for (const v of this.villagers) {
+          if (v.state === 'restoring' && !v.indoors) {
+            actor = v;
+            if (this.rng() < 0.5) break;
+          }
+        }
         if (actor) {
           this.repairSparks.push({
-            x: actor.x + actor.facing * 2 + (this.rng() - 0.5) * 2,
-            y: actor.y - 2 - this.rng() * 3,
-            vx: (this.rng() - 0.5) * 8,
-            vy: -8 - this.rng() * 7,
+            x: actor.x + actor.facing * 4 + (this.rng() - 0.5) * 3,
+            y: actor.y - 4 - this.rng() * 5,
+            vx: (this.rng() - 0.5) * 12,
+            vy: -12 - this.rng() * 10,
             age: 0,
-            maxAge: 0.65 + this.rng() * 0.35,
+            maxAge: 0.7 + this.rng() * 0.4,
           });
-          if (this.repairSparks.length > 14) this.repairSparks.shift();
+          if (this.repairSparks.length > 26) this.repairSparks.shift();
         }
       }
     }
-    this.repairSparks = this.repairSparks
-      .map((s) => ({ ...s, age: s.age + dt, x: s.x + s.vx * dt, y: s.y + s.vy * dt }))
-      .filter((s) => s.age < s.maxAge);
+    for (let i = 0; i < this.repairSparks.length; i += 1) {
+      const s = this.repairSparks[i];
+      s.age += dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+    }
+    compactAged(this.repairSparks);
 
-    // 8. Evergreen Rank 3+ occasional shooting star / meteor streak in clear skies
-    if (this.tier >= 5 && this.evergreenRank >= 3 && weather.skyCondition === 'clear') {
+    // 8. Ambient canopy-shed leaves (Autumn) / snow puffs (Winter) / petals (Spring) on wind gusts
+    if (
+      !isRuins &&
+      (season === 'autumn' || season === 'winter' || season === 'spring') &&
+      Math.abs(this.windStrength) > 0.42
+    ) {
+      this.foliageAmbientTimer -= dt;
+      if (this.foliageAmbientTimer <= 0) {
+        this.foliageAmbientTimer = 1.4 + this.rng() * 1.8;
+        const treeXs = [44, 52, 98, 190, 198];
+        const tx = treeXs[Math.floor(this.rng() * treeXs.length)];
+        this.spawnFoliageShower(tx, getGroundY(tx) - 18, season, 2);
+      }
+    }
+    for (let i = 0; i < this.shedFoliage.length; i += 1) {
+      const lf = this.shedFoliage[i];
+      lf.age += dt;
+      if (!lf.settled) {
+        lf.x += (lf.vx + this.windStrength * 9 + Math.sin(this.elapsedTime * 3.5 + lf.phase) * 4.5) * dt;
+        lf.y += lf.vy * dt;
+        const gy = getGroundY(Math.round(lf.x));
+        if (lf.y >= gy - 1) {
+          lf.y = gy - 1;
+          lf.settled = true;
+          lf.age = Math.max(lf.age, lf.maxAge - lf.restTimer);
+        }
+      }
+    }
+    compactAged(this.shedFoliage);
+
+    // 9. Glass Dome Inner Condensation / Rain Droplets (2-4 droplets trickling down glass curve)
+    for (let i = 0; i < this.glassDrops.length; i += 1) {
+      const d = this.glassDrops[i];
+      if (!isRainy) {
+        d.active = false;
+        continue;
+      }
+      if (!d.active) {
+        d.cooldown -= dt;
+        if (d.cooldown <= 0) {
+          d.active = true;
+          d.y = 26 + this.rng() * 24;
+          d.speed = 4.5 + this.rng() * 3.5 + this.blend.rainIntensity * 3.0;
+        }
+      } else {
+        d.y += d.speed * dt;
+        if (d.y >= DOME_BASE_Y - 4) {
+          d.active = false;
+          d.cooldown = 0.8 + this.rng() * 2.4;
+        }
+      }
+    }
+
+    // 10. Evergreen Rank 3+ or radiant clear night occasional shooting star
+    if (
+      ((this.tier >= 5 && this.evergreenRank >= 3) || weather.atmosphereMode === 'radiant') &&
+      weather.skyCondition === 'clear'
+    ) {
       if (this.meteor) {
         this.meteor.age += dt;
         this.meteor.x += this.meteor.vx * dt;
         this.meteor.y += this.meteor.vy * dt;
         if (this.meteor.age >= this.meteor.maxAge) {
           this.meteor = null;
-          this.meteorCooldown = 5.5 + this.rng() * 5.0;
+          this.meteorCooldown = 6.0 + this.rng() * 6.5;
         }
       } else {
         this.meteorCooldown -= dt;
         if (this.meteorCooldown <= 0) {
           this.meteor = {
-            x: 42 + this.rng() * 34,
-            y: 13 + this.rng() * 8,
-            vx: 38 + this.rng() * 14,
-            vy: 12 + this.rng() * 6,
+            x: 58 + this.rng() * 54,
+            y: 19 + this.rng() * 14,
+            vx: 58 + this.rng() * 22,
+            vy: 18 + this.rng() * 10,
             age: 0,
             maxAge: 0.85,
           };
@@ -2297,13 +2653,13 @@ export class TerrariumSim {
       this.meteor = null;
     }
 
-    // 9. Cozy resting wisps
-    if (weather.campVitalityMode === 'resting' && (!decay || decay.decayLevel < 0.85)) {
+    // 11. Cozy resting wisps
+    if (weather.campVitalityMode === 'resting' && !isRuins) {
       this.wispTimer -= dt;
       if (this.wispTimer <= 0) {
         this.wispTimer = 1.9 + this.rng() * 1.4;
-        const baseX = this.tier >= 1 ? 80 + Math.round((this.rng() - 0.5) * 6) : 50;
-        const baseY = this.tier >= 1 ? getGroundY(80) - 17 : getGroundY(50) - 10;
+        const baseX = this.tier >= 1 ? 121 + Math.round((this.rng() - 0.5) * 10) : 76;
+        const baseY = this.tier >= 1 ? getGroundY(121) - 27 : getGroundY(76) - 16;
         this.restingWisps.push({
           x: baseX,
           y: baseY,
@@ -2311,19 +2667,17 @@ export class TerrariumSim {
           maxAge: 2.2,
           kind: this.rng() < 0.5 ? 'zzz' : 'tea',
         });
-        if (this.restingWisps.length > 5) this.restingWisps.shift();
+        if (this.restingWisps.length > 6) this.restingWisps.shift();
       }
     }
-    this.restingWisps = this.restingWisps
-      .map((w) => ({ ...w, age: w.age + dt }))
-      .filter((w) => w.age < w.maxAge);
+    for (let i = 0; i < this.restingWisps.length; i += 1) this.restingWisps[i].age += dt;
+    compactAged(this.restingWisps);
 
-    // 10. Tap-to-interact ripples
-    this.tapEffects = this.tapEffects
-      .map((e) => ({ ...e, age: e.age + dt }))
-      .filter((e) => e.age < e.maxAge);
+    // 12. Tap-to-interact ripples
+    for (let i = 0; i < this.tapEffects.length; i += 1) this.tapEffects[i].age += dt;
+    compactAged(this.tapEffects);
 
-    // 11. Butterflies fluttering over flowers when thriving & clear, post-rain blooms, or spring
+    // 13. Butterflies fluttering over flowers
     const butterfliesActive =
       (!decay || decay.isRestoring || decay.decayLevel < 0.55) &&
       weather.skyCondition !== 'storm' &&
@@ -2332,9 +2686,9 @@ export class TerrariumSim {
         (season === 'spring' && weather.skyCondition === 'clear'));
     if (butterfliesActive) {
       for (const b of this.butterflies) {
-        b.phase += dt * 3.6;
-        b.x = b.baseX + Math.sin(b.phase * 0.7) * 8;
-        b.y = b.baseY + Math.cos(b.phase * 1.1) * 4;
+        b.phase += dt * 3.8;
+        b.x = b.baseX + Math.sin(b.phase * 0.7) * 12;
+        b.y = b.baseY + Math.cos(b.phase * 1.1) * 6;
       }
     }
   }

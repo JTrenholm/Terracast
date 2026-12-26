@@ -1,4 +1,5 @@
 import type {
+  DailyCheckInSlot,
   DailyLog,
   Experiment,
   ExperimentScheduleValue,
@@ -7,6 +8,7 @@ import type {
   MonthlyGoal,
 } from '../types/models';
 import { addCalendarDays, getLocalMonthKey } from '../utils/dates';
+import { deriveDailyPillarScores } from './vitality';
 
 /**
  * Deterministic mulberry32 PRNG so 45-day synthetic data is 100% reproducible.
@@ -208,9 +210,75 @@ export function generateDemoDataset(
     const rawSpiritual =
       2.55 + (groundingDone ? 1.25 : -0.3) + (gratitudeDone ? 0.45 : 0) + noise() * 0.65;
 
-    const physical = clampScore(rawPhysical);
-    const mental = clampScore(rawMental);
-    const spiritual = clampScore(rawSpiritual);
+    const dayBaseTs = baseNow - offset * 86_400_000;
+    // ~70% of logged demo days include paired AM & PM check-ins; ~30% stay single-entry to showcase optionality
+    const isPairedDay = offset % 10 !== 2 && offset % 10 !== 6 && offset % 10 !== 9;
+
+    let physical: number;
+    let mental: number;
+    let spiritual: number;
+    let amSlot: DailyCheckInSlot | undefined;
+    let pmSlot: DailyCheckInSlot | undefined;
+
+    if (isPairedDay) {
+      // Morning baseline reflects previous night's sleep cleanly before daytime habits happen
+      const amPhys = clampScore(
+        2.75 +
+          (prevDaySleepDone === true ? 0.95 : prevDaySleepDone === false ? -0.95 : 0) +
+          (sleepDone ? 0.45 : -0.35) +
+          noise() * 0.55
+      );
+      const amMent = clampScore(
+        2.65 +
+          (prevDaySleepDone === true ? 0.9 : prevDaySleepDone === false ? -0.9 : 0) +
+          (sleepDone ? 0.25 : -0.25) +
+          noise() * 0.55
+      );
+      const amSpir = clampScore(
+        2.55 +
+          (prevDaySleepDone === true ? 0.45 : prevDaySleepDone === false ? -0.55 : 0) +
+          noise() * 0.5
+      );
+
+      // Daytime habits (Move/Train, Stillness/Grounding, Focus) lift PM noticeably above AM (including rough-morning rescues!)
+      const isRoughAm = amPhys <= 2 || amMent <= 2 || amSpir <= 2;
+      const moveLift = moveDone ? (isRoughAm ? 1.35 : 0.95) : -0.35;
+      const groundLift = groundingDone ? (isRoughAm ? 1.45 : 1.05) : -0.3;
+      const focusLift = focusDone ? 0.45 : -0.25;
+
+      const pmPhys = clampScore(amPhys + moveLift + (sleepDone ? 0.25 : -0.15) + noise() * 0.4);
+      const pmMent = clampScore(amMent + groundLift * 0.75 + focusLift + noise() * 0.4);
+      const pmSpir = clampScore(amSpir + groundLift + (gratitudeDone ? 0.4 : -0.1) + noise() * 0.4);
+
+      amSlot = {
+        physical: amPhys,
+        mental: amMent,
+        spiritual: amSpir,
+        updatedAt: dayBaseTs - 32_400_000, // ~9h earlier in day
+      };
+      pmSlot = {
+        physical: pmPhys,
+        mental: pmMent,
+        spiritual: pmSpir,
+        updatedAt: dayBaseTs,
+      };
+
+      const derived = deriveDailyPillarScores({
+        physical: null,
+        mental: null,
+        spiritual: null,
+        am: amSlot,
+        pm: pmSlot,
+      });
+      physical = derived.physical ?? clampScore(rawPhysical);
+      mental = derived.mental ?? clampScore(rawMental);
+      spiritual = derived.spiritual ?? clampScore(rawSpiritual);
+    } else {
+      // Single-entry legacy-style day (~30%)
+      physical = clampScore(rawPhysical);
+      mental = clampScore(rawMental);
+      spiritual = clampScore(rawSpiritual);
+    }
 
     // STRICT tag hygiene:
     // - 'Poor Sleep' & 'Late Night' ONLY on missed-sleep days (!sleepDone)
@@ -237,10 +305,12 @@ export function generateDemoDataset(
       physical,
       mental,
       spiritual,
+      ...(amSlot ? { am: amSlot } : {}),
+      ...(pmSlot ? { pm: pmSlot } : {}),
       completedHabitIds,
       contextTags,
       unstickWins,
-      updatedAt: baseNow - offset * 86_400_000,
+      updatedAt: dayBaseTs,
       isDemo: true,
     });
 

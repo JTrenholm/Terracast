@@ -3,9 +3,11 @@ import type {
   AtmosphereMode,
   BotanicalMaturityStage,
   CampVitalityMode,
+  CheckInSlot,
   CityGrowth,
   CityTierInfo,
   CompanionProfile,
+  DailyCheckInSlot,
   DailyLog,
   DaylightPhase,
   DecayState,
@@ -54,6 +56,115 @@ export const PRISTINE_DECAY_STATE: DecayState = {
  */
 export function isValidPillarScore(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 5;
+}
+
+/**
+ * Checks whether a single AM or PM check-in slot has at least one valid pillar rating (1..5).
+ */
+export function hasSlotAnyPillarLogged(slot?: DailyCheckInSlot | null): boolean {
+  if (!slot) return false;
+  return (
+    isValidPillarScore(slot.physical) ||
+    isValidPillarScore(slot.mental) ||
+    isValidPillarScore(slot.spiritual)
+  );
+}
+
+/**
+ * Pure helper that keeps top-level `physical`, `mental`, and `spiritual` daily averages
+ * continuously in sync with optional `am` and `pm` check-in slots:
+ * - Both `am[p]` and `pm[p]` present -> `(am[p] + pm[p]) / 2` rounded to 1 decimal (e.g. `3.5`)
+ * - Only `am[p]` present -> `am[p]`
+ * - Only `pm[p]` present -> `pm[p]`
+ * - Neither present (legacy single-entry log) -> preserve existing top-level `log[p]` untouched (`null` stays `null`)
+ */
+export function deriveDailyPillarScores(
+  log: Pick<DailyLog, 'physical' | 'mental' | 'spiritual' | 'am' | 'pm'>
+): {
+  physical: number | null;
+  mental: number | null;
+  spiritual: number | null;
+} {
+  const resolvePillar = (pillar: Pillar): number | null => {
+    const amVal = isValidPillarScore(log.am?.[pillar]) ? (log.am![pillar] as number) : null;
+    const pmVal = isValidPillarScore(log.pm?.[pillar]) ? (log.pm![pillar] as number) : null;
+
+    if (amVal !== null && pmVal !== null) {
+      return round1((amVal + pmVal) / 2);
+    }
+    if (amVal !== null) return amVal;
+    if (pmVal !== null) return pmVal;
+    return isValidPillarScore(log[pillar]) ? log[pillar] : null;
+  };
+
+  return {
+    physical: resolvePillar('physical'),
+    mental: resolvePillar('mental'),
+    spiritual: resolvePillar('spiritual'),
+  };
+}
+
+/**
+ * Pure helper that writes a single pillar score into the selected AM/PM slot
+ * and recomputes top-level daily scores while preserving untouched legacy pillars.
+ */
+export function applySlotScoreToDailyLog(
+  log: DailyLog,
+  slot: CheckInSlot,
+  pillar: Pillar,
+  score: number | null,
+  nowMs = Date.now()
+): DailyLog {
+  const otherSlot: CheckInSlot = slot === 'am' ? 'pm' : 'am';
+  const nextSlotRecord: DailyCheckInSlot = {
+    ...(log[slot] ?? {}),
+    [pillar]: score,
+    updatedAt: nowMs,
+  };
+
+  const otherHasPillar = isValidPillarScore(log[otherSlot]?.[pillar]);
+  const candidate: DailyLog = {
+    ...log,
+    // If clearing a legacy single-entry score where neither slot holds a value, clear top-level too
+    [pillar]: score === null && !otherHasPillar ? null : log[pillar],
+    [slot]: nextSlotRecord,
+    updatedAt: nowMs,
+  };
+
+  const derived = deriveDailyPillarScores(candidate);
+  return {
+    ...candidate,
+    physical: derived.physical,
+    mental: derived.mental,
+    spiritual: derived.spiritual,
+  };
+}
+
+/**
+ * Returns true if the user logged at least one AM pillar today, OR logged a legacy
+ * pre-v1.0.4 single-entry score (no explicit AM/PM slot yet).
+ */
+export function hasAmPillarLogged(log?: DailyLog | null): boolean {
+  if (!log) return false;
+  if (hasSlotAnyPillarLogged(log.am)) return true;
+  if (!hasSlotAnyPillarLogged(log.pm) && hasAnyPillarLogged(log)) return true;
+  return false;
+}
+
+/**
+ * Returns true ONLY if the user logged at least one PM pillar today.
+ */
+export function hasPmPillarLogged(log?: DailyLog | null): boolean {
+  if (!log) return false;
+  return hasSlotAnyPillarLogged(log.pm);
+}
+
+/**
+ * Returns true when both AM and PM slots contain at least one logged pillar score.
+ */
+export function hasBothAmPmLogged(log?: DailyLog | null): boolean {
+  if (!log) return false;
+  return hasSlotAnyPillarLogged(log.am) && hasSlotAnyPillarLogged(log.pm);
 }
 
 /**
@@ -226,6 +337,9 @@ export function computeCityGrowth(
     if (log) {
       if (hasAnyPillarLogged(log)) {
         dayPts += 2.0;
+      }
+      if (hasBothAmPmLogged(log)) {
+        dayPts += 0.5;
       }
       const habitCount = Math.max(0, log.completedHabitIds.length);
       dayPts += Math.min(2.0, habitCount * 0.5);

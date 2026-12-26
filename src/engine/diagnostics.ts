@@ -17,15 +17,23 @@ import type {
   WeatherState,
 } from '../types/models';
 import { addCalendarDays } from '../utils/dates';
-import { computeHabitROI, pearsonCorrelation, welchTStatAndConfidence } from './analytics';
+import {
+  computeHabitROI,
+  computeWithinDayShiftInsights,
+  getWithinDayShift,
+  pearsonCorrelation,
+  welchTStatAndConfidence,
+} from './analytics';
 import { buildActionPlaybook, computeDayOfWeekRhythm } from './insights';
 import { generateDemoDataset } from './seeder';
 import { extractTokensFromText } from './textMiner';
 import {
+  applySlotScoreToDailyLog,
   CITY_TIERS,
   computeCityGrowth,
   computeDecayAndRestoration,
   DAILY_GROWTH_CAP,
+  deriveDailyPillarScores,
   deriveSeason,
   deriveWeatherState,
   EVERGREEN_BASE_POINTS,
@@ -528,6 +536,96 @@ export function runSelfDiagnostics(): DiagnosticsReport {
       name: 'Day-of-Week Rhythm Mapping',
       passed: false,
       summary: err instanceof Error ? err.message : 'Unexpected weekday rhythm check error',
+    });
+  }
+
+  // 11. AM/PM Dual Check-Ins, Legacy Compatibility, Anti-Spam Cap & Zero-NaN Within-Day Shift Math
+  try {
+    // 11a. Legacy single-entry log stays untouched
+    const legacyLog = makeLog('2026-04-01', { physical: 4, mental: null, spiritual: 3 });
+    const legacyDerived = deriveDailyPillarScores(legacyLog);
+    const legacyOk =
+      legacyDerived.physical === 4 &&
+      legacyDerived.mental === null &&
+      legacyDerived.spiritual === 3 &&
+      getWithinDayShift(legacyLog, 'overall') === null;
+
+    // 11b. Dual AM + PM averaging: AM=2, PM=5 -> 3.5; single slot AM=4 -> 4
+    let dualLog = makeLog('2026-04-02');
+    dualLog = applySlotScoreToDailyLog(dualLog, 'am', 'physical', 2);
+    dualLog = applySlotScoreToDailyLog(dualLog, 'pm', 'physical', 5);
+    dualLog = applySlotScoreToDailyLog(dualLog, 'am', 'mental', 4);
+    const avgOk =
+      dualLog.physical === 3.5 &&
+      dualLog.mental === 4 &&
+      dualLog.spiritual === null &&
+      getWithinDayShift(dualLog, 'physical') === 3 &&
+      getWithinDayShift(dualLog, 'mental') === null &&
+      getWithinDayShift(dualLog, 'overall') === 3;
+
+    // 11c. Anti-spam daily cap strictly <= 6.0 even with both AM+PM + habits + journal + unstick wins
+    const heavyDualLog = makeLog('2026-04-03', {
+      physical: 4,
+      mental: 4,
+      spiritual: 4,
+      am: { physical: 3, mental: 3, spiritual: 3, updatedAt: 1000 },
+      pm: { physical: 5, mental: 5, spiritual: 5, updatedAt: 2000 },
+      completedHabitIds: ['h1', 'h2', 'h3', 'h4', 'h5'],
+      unstickWins: 4,
+    });
+    const heavyJournal: JournalEntry = {
+      date: '2026-04-03',
+      win: 'Finished full sprint',
+      leak: '',
+      lever: '',
+      freeText: '',
+      updatedAt: 2000,
+    };
+    const cappedGrowth = computeCityGrowth([heavyDualLog], [heavyJournal], []);
+    const capOk = cappedGrowth.totalPoints <= DAILY_GROWTH_CAP && cappedGrowth.totalPoints === DAILY_GROWTH_CAP;
+
+    // 11d. Zero-NaN Within-Day Shift engine on both sparse logs & paired demo dataset
+    const diagHabits: Habit[] = STARTER_HABITS.map((h, idx) => ({
+      ...h,
+      active: true,
+      createdAt: 1000 + idx,
+    }));
+    const sparseShifts = computeWithinDayShiftInsights([legacyLog], diagHabits, []);
+    const demo = generateDemoDataset('2026-04-20', diagHabits, 2026045);
+    const demoShifts = computeWithinDayShiftInsights(demo.dailyLogs, diagHabits, demo.journalEntries);
+
+    const shiftsFinite =
+      sparseShifts.pairedDaysCount === 0 &&
+      sparseShifts.unlocked === false &&
+      sparseShifts.avgOverallShift === null &&
+      demoShifts.pairedDaysCount >= 20 &&
+      demoShifts.unlocked === true &&
+      demoShifts.avgOverallShift !== null &&
+      Number.isFinite(demoShifts.avgOverallShift) &&
+      demoShifts.allHabitShifts.every(
+        (h) =>
+          Number.isFinite(h.deltaShift) &&
+          Number.isFinite(h.meanShiftDone) &&
+          Number.isFinite(h.meanShiftSkipped)
+      ) &&
+      demoShifts.roughMorningRescues.every((r) => Number.isFinite(r.meanRescueShift)) &&
+      demoShifts.sleepToMorningBaselines.every((b) => Number.isFinite(b.delta));
+
+    const ok = legacyOk && avgOk && capOk && shiftsFinite;
+    checks.push({
+      id: 'am-pm-shift-engine',
+      name: 'AM/PM Dual Check-Ins & Shift Math',
+      passed: ok,
+      summary: ok
+        ? `Legacy safe, (2+5)/2=3.5 exact, cap=${cappedGrowth.totalPoints.toFixed(1)}<=${DAILY_GROWTH_CAP}, ${demoShifts.pairedDaysCount} paired days (0 NaN).`
+        : `Failed: legacy=${legacyOk}, avg=${avgOk}, cap=${capOk}(${cappedGrowth.totalPoints}), shifts=${shiftsFinite}(paired=${demoShifts.pairedDaysCount})`,
+    });
+  } catch (err) {
+    checks.push({
+      id: 'am-pm-shift-engine',
+      name: 'AM/PM Dual Check-Ins & Shift Math',
+      passed: false,
+      summary: err instanceof Error ? err.message : 'Unexpected AM/PM shift diagnostics error',
     });
   }
 
