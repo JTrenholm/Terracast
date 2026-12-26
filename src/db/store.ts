@@ -228,7 +228,35 @@ export const getJournalEntry = (date: string): Promise<JournalEntry | undefined>
 export const saveJournalEntry = (entry: JournalEntry): Promise<JournalEntry> =>
   putInStore<JournalEntry>(STORE_NAMES.journalEntries, { ...entry, updatedAt: Date.now() });
 
-// Monthly Goals (Pass 2)
+// Monthly Goals (Pass 2 & Calendar Upgrade)
+export const toggleGoalDate = (goal: MonthlyGoal, dateKey: string): MonthlyGoal => {
+  const existing = Array.isArray(goal.completedDates) ? goal.completedDates : [];
+  const nextSet = new Set<string>(existing);
+  if (nextSet.has(dateKey)) {
+    nextSet.delete(dateKey);
+  } else {
+    nextSet.add(dateKey);
+  }
+  const nextCompletedDates = Array.from(nextSet).sort();
+  return {
+    ...goal,
+    completedDates: nextCompletedDates,
+    currentReps: nextCompletedDates.length,
+  };
+};
+
+export const markGoalDateCompleted = (goal: MonthlyGoal, dateKey: string): MonthlyGoal => {
+  const existing = Array.isArray(goal.completedDates) ? goal.completedDates : [];
+  const nextSet = new Set<string>(existing);
+  nextSet.add(dateKey);
+  const nextCompletedDates = Array.from(nextSet).sort();
+  return {
+    ...goal,
+    completedDates: nextCompletedDates,
+    currentReps: nextCompletedDates.length,
+  };
+};
+
 export const getAllMonthlyGoals = async (): Promise<MonthlyGoal[]> => {
   const items = await getAllFromStore<MonthlyGoal>(STORE_NAMES.monthlyGoals);
   return items.sort((a, b) => a.createdAt - b.createdAt);

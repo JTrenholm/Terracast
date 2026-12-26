@@ -106,6 +106,7 @@ export function GoalDrawer({
           title: trimmedTitle,
           pillar,
           targetReps,
+          completedDates: editingGoal.completedDates ?? [],
           sparkActions: finalSparks,
         }
       : {
@@ -115,6 +116,7 @@ export function GoalDrawer({
           pillar,
           targetReps,
           currentReps: 0,
+          completedDates: [],
           sparkActions: finalSparks,
           active: true,
           createdAt: Date.now(),

@@ -290,6 +290,29 @@ export function generateDemoDataset(
   }
 
   const currentMonth = getLocalMonthKey(anchorDate);
+  const [anchorYearStr, anchorMonthStr, anchorDayStr] = anchorDate.split('-');
+  const anchorYear = Number(anchorYearStr);
+  const anchorMonthNum = Number(anchorMonthStr);
+  const anchorDayNum = Math.max(1, Number(anchorDayStr) || 1);
+
+  const buildDemoCompletedDates = (skipPredicate: (day: number) => boolean, maxDays: number): string[] => {
+    const picked: string[] = [];
+    for (let day = 1; day <= anchorDayNum; day++) {
+      if (skipPredicate(day)) continue;
+      const key = `${anchorYear}-${String(anchorMonthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      picked.push(key);
+      if (picked.length >= maxDays) break;
+    }
+    if (picked.length === 0 && anchorDayNum >= 1 && maxDays > 0) {
+      picked.push(`${anchorYear}-${String(anchorMonthNum).padStart(2, '0')}-01`);
+    }
+    return picked;
+  };
+
+  const sleepCompletedDates = buildDemoCompletedDates((d) => d % 3 === 0, 13);
+  const deepWorkCompletedDates = buildDemoCompletedDates((d) => d % 2 === 0 && d % 6 !== 0, 10);
+  const stillnessCompletedDates = buildDemoCompletedDates((d) => d % 4 === 0, 14);
+
   const monthlyGoals: MonthlyGoal[] = [
     {
       id: 'demo-goal-sleep-rhythm',
@@ -297,7 +320,8 @@ export function generateDemoDataset(
       title: 'Protect 10:30 PM Sleep Wind-Down',
       pillar: 'physical',
       targetReps: 20,
-      currentReps: 13,
+      currentReps: sleepCompletedDates.length,
+      completedDates: sleepCompletedDates,
       sparkActions: [
         'Plug phone in across the room for 2 minutes',
         'Dim overhead lights and brew herbal tea',
@@ -313,7 +337,8 @@ export function generateDemoDataset(
       title: '16 Distraction-Free Deep Work Blocks',
       pillar: 'mental',
       targetReps: 16,
-      currentReps: 10,
+      currentReps: deepWorkCompletedDates.length,
+      completedDates: deepWorkCompletedDates,
       sparkActions: [
         'Write the single next 5-minute deliverable on paper',
         'Close extra browser tabs and start a 10-minute timer',
@@ -328,7 +353,8 @@ export function generateDemoDataset(
       title: '22 Morning Stillness & Grounding Check-Ins',
       pillar: 'spiritual',
       targetReps: 22,
-      currentReps: 14,
+      currentReps: stillnessCompletedDates.length,
+      completedDates: stillnessCompletedDates,
       sparkActions: [
         'Step onto the porch for 5 slow breaths',
         'Write one honest sentence of gratitude',

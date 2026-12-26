@@ -568,6 +568,7 @@ export function OnboardingTour({
               title: goalTitle.trim(),
               pillar: goalPillar,
               targetReps: Math.max(1, Math.min(31, goalTargetReps)),
+              completedDates: existingGoal.completedDates ?? [],
               sparkActions: cleanSparks,
               active: true,
             }
@@ -578,6 +579,7 @@ export function OnboardingTour({
               pillar: goalPillar,
               targetReps: Math.max(1, Math.min(31, goalTargetReps)),
               currentReps: 0,
+              completedDates: [],
               sparkActions: cleanSparks,
               active: true,
               createdAt: Date.now(),

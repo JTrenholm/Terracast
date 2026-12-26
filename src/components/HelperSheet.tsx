@@ -28,12 +28,13 @@ import { PillarBadge } from './PillarBadge';
 interface HelperSheetProps {
   isOpen: boolean;
   anchorDate: string;
+  todayKey: string;
   logsByDate: Map<string, DailyLog>;
   habits: Habit[];
   goals: MonthlyGoal[];
   onClose: () => void;
   onRecordUnstickWin: () => Promise<void>;
-  onIncrementGoalRep: (goalId: string) => Promise<void>;
+  onCheckOffGoalToday: (goalId: string) => Promise<void>;
 }
 
 type SheetStep = 'triage' | 'hand' | 'win';
@@ -86,12 +87,13 @@ function formatClock(totalSeconds: number): string {
 export function HelperSheet({
   isOpen,
   anchorDate,
+  todayKey,
   logsByDate,
   habits,
   goals,
   onClose,
   onRecordUnstickWin,
-  onIncrementGoalRep,
+  onCheckOffGoalToday,
 }: HelperSheetProps) {
   const [step, setStep] = useState<SheetStep>('triage');
   const [triageState, setTriageState] = useState<TriageState | null>(null);
@@ -172,10 +174,18 @@ export function HelperSheet({
     await onRecordUnstickWin();
   };
 
-  const handleAwardGoalRep = async () => {
-    if (!completedCard?.sourceGoalId || repAwarded) return;
+  const completedSourceGoal = completedCard?.sourceGoalId
+    ? goals.find((g) => g.id === completedCard.sourceGoalId) ?? null
+    : null;
+  const isGoalCheckedOffToday = Boolean(
+    completedSourceGoal?.completedDates?.includes(todayKey)
+  );
+  const goalDoneToday = isGoalCheckedOffToday || repAwarded;
+
+  const handleCheckOffGoalForToday = async () => {
+    if (!completedCard?.sourceGoalId || goalDoneToday) return;
     setRepAwarded(true);
-    await onIncrementGoalRep(completedCard.sourceGoalId);
+    await onCheckOffGoalToday(completedCard.sourceGoalId);
   };
 
   const handleBack = () => {
@@ -472,24 +482,24 @@ export function HelperSheet({
                 <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() => void handleAwardGoalRep()}
-                    disabled={repAwarded}
+                    onClick={() => void handleCheckOffGoalForToday()}
+                    disabled={goalDoneToday}
                     data-testid="helper-award-rep-button"
-                    className={`w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-xl text-sm font-semibold transition-all ${
-                      repAwarded
+                    className={`w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-xl text-sm font-semibold transition-all touch-manipulation ${
+                      goalDoneToday
                         ? 'border border-[#46564C] bg-[#1B211E] text-[#A8B0A6] cursor-default'
                         : 'border-2 border-[#EFECE4] bg-[#1B211E] text-[#EFECE4] hover:bg-[#242E28]'
                     }`}
                   >
-                    {repAwarded ? (
+                    {goalDoneToday ? (
                       <>
-                        <Check className="w-4 h-4" aria-hidden="true" />
-                        <span>+1 Rep logged to {completedCard.sourceGoalTitle}</span>
+                        <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Already checked off for today ✓</span>
                       </>
                     ) : (
                       <>
-                        <Plus className="w-4 h-4" aria-hidden="true" />
-                        <span>+1 Rep to {completedCard.sourceGoalTitle}</span>
+                        <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Check off Today on {completedCard.sourceGoalTitle}</span>
                       </>
                     )}
                   </button>

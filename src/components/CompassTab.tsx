@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Minus,
   Pencil,
   Plus,
   RotateCcw,
@@ -14,22 +14,98 @@ import {
   Zap,
 } from 'lucide-react';
 import type { MonthlyGoal } from '../types/models';
-import { addCalendarMonths, formatMonthTitle } from '../utils/dates';
+import {
+  addCalendarDays,
+  addCalendarMonths,
+  formatMonthTitle,
+  getLocalMonthKey,
+  parseLocalDateKey,
+} from '../utils/dates';
 import { GoalDrawer } from './GoalDrawer';
 import { PillarBadge } from './PillarBadge';
 
 interface CompassTabProps {
   currentMonthKey: string;
+  todayKey: string;
   goals: MonthlyGoal[];
   onSaveGoal: (goal: MonthlyGoal) => Promise<void>;
-  onAdjustGoalRep: (goalId: string, delta: 1 | -1) => Promise<void>;
+  onToggleGoalDate: (goalId: string, dateKey: string) => Promise<void>;
+}
+
+const WEEKDAY_HEADERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+interface CalendarDayCell {
+  day: number;
+  dateKey: string;
+  shortLabel: string;
+}
+
+function buildMonthCalendar(monthKey: string): {
+  firstWeekday: number;
+  days: CalendarDayCell[];
+} {
+  const [yearStr, monthStr] = monthKey.split('-');
+  const year = Number(yearStr);
+  const monthNum = Number(monthStr);
+  const monthIndex = monthNum - 1;
+  const firstWeekday = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const monthShort = SHORT_MONTHS[monthIndex] ?? '';
+
+  const days: CalendarDayCell[] = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateKey = `${year}-${String(monthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    days.push({
+      day,
+      dateKey,
+      shortLabel: `${monthShort} ${day}`,
+    });
+  }
+
+  return { firstWeekday, days };
+}
+
+function formatLastDone(completedDates: string[], todayKey: string): string {
+  if (completedDates.length === 0) return 'Not yet';
+  const sorted = [...completedDates].sort();
+  const latest = sorted[sorted.length - 1];
+  if (latest === todayKey) return 'Today';
+  if (latest === addCalendarDays(todayKey, -1)) return 'Yesterday';
+  const parsed = parseLocalDateKey(latest);
+  const monthShort = SHORT_MONTHS[parsed.getMonth()] ?? '';
+  return `${monthShort} ${parsed.getDate()}`;
+}
+
+function triggerCheckHaptic(): void {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(12);
+    } catch {
+      // Ignore restricted haptic contexts
+    }
+  }
 }
 
 export function CompassTab({
   currentMonthKey,
+  todayKey,
   goals,
   onSaveGoal,
-  onAdjustGoalRep,
+  onToggleGoalDate,
 }: CompassTabProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -37,6 +113,11 @@ export function CompassTab({
   const [showOverwhelmNudge, setShowOverwhelmNudge] = useState(false);
   const [expandedSparks, setExpandedSparks] = useState<Record<string, boolean>>({});
   const [inlineSparkDraft, setInlineSparkDraft] = useState<Record<string, string>>({});
+
+  const todayMonthKey = useMemo(() => getLocalMonthKey(todayKey), [todayKey]);
+  const isViewingCurrentMonth = selectedMonth === todayMonthKey;
+
+  const calendar = useMemo(() => buildMonthCalendar(selectedMonth), [selectedMonth]);
 
   const monthGoals = useMemo(
     () => goals.filter((g) => g.month === selectedMonth),
@@ -73,6 +154,12 @@ export function CompassTab({
     setExpandedSparks((prev) => ({ ...prev, [goalId]: !prev[goalId] }));
   };
 
+  const handleToggleDay = (goalId: string, dateKey: string) => {
+    if (dateKey > todayKey) return;
+    triggerCheckHaptic();
+    void onToggleGoalDate(goalId, dateKey);
+  };
+
   const handleAddInlineSpark = async (goal: MonthlyGoal) => {
     const raw = (inlineSparkDraft[goal.id] ?? '').trim();
     if (!raw) return;
@@ -107,7 +194,7 @@ export function CompassTab({
               setShowOverwhelmNudge(false);
             }}
             aria-label="Previous month"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#313D36] bg-[#141916] text-[#EFECE4] hover:border-[#55665C] active:scale-95 transition-all"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#313D36] bg-[#141916] text-[#EFECE4] hover:border-[#55665C] active:scale-95 transition-all touch-manipulation"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -131,7 +218,7 @@ export function CompassTab({
               setShowOverwhelmNudge(false);
             }}
             aria-label="Next month"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#313D36] bg-[#141916] text-[#EFECE4] hover:border-[#55665C] active:scale-95 transition-all"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#313D36] bg-[#141916] text-[#EFECE4] hover:border-[#55665C] active:scale-95 transition-all touch-manipulation"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -139,12 +226,12 @@ export function CompassTab({
 
         <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#26302A]">
           <p className="text-xs text-[#A8B0A6]">
-            1–3 calm monthly reps. Every rep adds +1 permanent growth.
+            Tap any day to check off your monthly cadence and grow your terrarium.
           </p>
           <button
             type="button"
             onClick={handleRequestNewGoal}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] active:scale-95 transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] active:scale-95 transition-all whitespace-nowrap shrink-0 touch-manipulation"
           >
             <Plus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
             <span>New Goal</span>
@@ -168,14 +255,14 @@ export function CompassTab({
               <button
                 type="button"
                 onClick={handleConfirmExtraGoal}
-                className="flex-1 min-h-[40px] px-3 rounded-lg bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0]"
+                className="flex-1 min-h-[40px] px-3 rounded-lg bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] touch-manipulation"
               >
                 Add anyway
               </button>
               <button
                 type="button"
                 onClick={() => setShowOverwhelmNudge(false)}
-                className="flex-1 min-h-[40px] px-3 rounded-lg border border-[#35433B] text-xs font-medium text-[#CBD3C9] hover:border-[#EFECE4]"
+                className="flex-1 min-h-[40px] px-3 rounded-lg border border-[#35433B] text-xs font-medium text-[#CBD3C9] hover:border-[#EFECE4] touch-manipulation"
               >
                 Keep 3 arcs
               </button>
@@ -197,7 +284,7 @@ export function CompassTab({
             <button
               type="button"
               onClick={handleRequestNewGoal}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0]"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] touch-manipulation"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Create First Goal</span>
@@ -205,91 +292,94 @@ export function CompassTab({
           </div>
         </section>
       ) : (
-        <ul className="space-y-3" data-testid="compass-goals-list">
+        <ul className="space-y-3.5" data-testid="compass-goals-list">
           {activeGoals.map((goal) => {
             const isExpanded = Boolean(expandedSparks[goal.id]);
+            const completedDates = Array.isArray(goal.completedDates) ? goal.completedDates : [];
+            const completedSet = new Set(completedDates);
+            const doneCount = Array.isArray(goal.completedDates)
+              ? completedDates.length
+              : goal.currentReps;
             const pct =
               goal.targetReps > 0
-                ? Math.min(100, Math.round((goal.currentReps / goal.targetReps) * 100))
+                ? Math.min(100, Math.round((doneCount / goal.targetReps) * 100))
                 : 0;
-            const showSegmentedBlocks = goal.targetReps <= 16;
+            const isTodayDone = completedSet.has(todayKey);
+            const lastDoneLabel = formatLastDone(completedDates, todayKey);
 
             return (
               <li
                 key={goal.id}
                 data-testid={`goal-card-${goal.id}`}
-                className="rounded-2xl border border-[#2F3A34] bg-[#1B211E] p-4 space-y-3.5"
+                className="rounded-2xl border border-[#2F3A34] bg-[#1B211E] p-4 space-y-3"
               >
-                {/* Card Header */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <PillarBadge pillar={goal.pillar} compact />
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-semibold text-[#EFECE4] leading-snug">
-                        {goal.title}
-                      </h2>
-                      <p className="mt-0.5 font-mono text-xs tabular-nums text-[#CBD3C9]">
-                        {goal.currentReps} / {goal.targetReps} reps · {pct}%
-                      </p>
+                {/* Card Header: Pillar + Title + Counter + Fast 1-Tap Today + Edit/Archive */}
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <PillarBadge pillar={goal.pillar} compact />
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-semibold text-[#EFECE4] leading-snug">
+                          {goal.title}
+                        </h2>
+                        <p className="mt-0.5 font-mono text-xs tabular-nums text-[#CBD3C9]">
+                          {doneCount} / {goal.targetReps} · {pct}%
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isViewingCurrentMonth && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleDay(goal.id, todayKey)}
+                          aria-pressed={isTodayDone}
+                          aria-label={
+                            isTodayDone
+                              ? `Uncheck today on ${goal.title}`
+                              : `Check off today on ${goal.title}`
+                          }
+                          data-testid={`goal-today-btn-${goal.id}`}
+                          className={`inline-flex items-center gap-1 min-h-[38px] px-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap touch-manipulation active:scale-95 ${
+                            isTodayDone
+                              ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
+                              : 'border-2 border-[#EFECE4] bg-[#141916] text-[#EFECE4] hover:bg-[#222B26]'
+                          }`}
+                        >
+                          {isTodayDone && (
+                            <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} aria-hidden="true" />
+                          )}
+                          <span>Today</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGoal(goal);
+                          setDrawerOpen(true);
+                        }}
+                        aria-label={`Edit ${goal.title}`}
+                        className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4] touch-manipulation"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onSaveGoal({ ...goal, active: false })}
+                        aria-label={`Archive ${goal.title}`}
+                        className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4] touch-manipulation"
+                      >
+                        <Archive className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingGoal(goal);
-                        setDrawerOpen(true);
-                      }}
-                      aria-label={`Edit ${goal.title}`}
-                      className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4]"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onSaveGoal({ ...goal, active: false })}
-                      aria-label={`Archive ${goal.title}`}
-                      className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4]"
-                    >
-                      <Archive className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Segmented High-Contrast Rep Progress Bar */}
-                {showSegmentedBlocks ? (
+                  {/* Slim Monochrome Progress Bar */}
                   <div
-                    className="grid gap-1"
-                    style={{
-                      gridTemplateColumns: `repeat(${goal.targetReps}, minmax(0, 1fr))`,
-                    }}
+                    className="h-1.5 w-full overflow-hidden rounded-full border border-[#2F3A34] bg-[#131715]"
                     role="progressbar"
-                    aria-label={`${goal.title} rep progress`}
-                    aria-valuenow={goal.currentReps}
-                    aria-valuemin={0}
-                    aria-valuemax={goal.targetReps}
-                  >
-                    {Array.from({ length: goal.targetReps }, (_, idx) => {
-                      const filled = idx < goal.currentReps;
-                      return (
-                        <span
-                          key={idx}
-                          className={`h-3 rounded-[4px] transition-colors ${
-                            filled
-                              ? 'bg-[#EFECE4] border border-[#EFECE4]'
-                              : 'bg-[#131715] border border-[#35433B]'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div
-                    className="h-3 w-full overflow-hidden rounded-md border border-[#35433B] bg-[#131715]"
-                    role="progressbar"
-                    aria-label={`${goal.title} rep progress`}
-                    aria-valuenow={goal.currentReps}
+                    aria-label={`${goal.title} monthly progress`}
+                    aria-valuenow={doneCount}
                     aria-valuemin={0}
                     aria-valuemax={goal.targetReps}
                   >
@@ -298,31 +388,107 @@ export function CompassTab({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                )}
-
-                {/* Rep Controls: Big +1 Rep CTA + small -1 undo */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void onAdjustGoalRep(goal.id, 1)}
-                    aria-label={`Add 1 rep to ${goal.title}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[46px] px-4 rounded-xl bg-[#EFECE4] text-sm font-semibold text-[#131715] hover:bg-[#FAF7F0] active:scale-[0.98] transition-all"
-                  >
-                    <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
-                    <span>+1 Rep</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void onAdjustGoalRep(goal.id, -1)}
-                    disabled={goal.currentReps <= 0}
-                    aria-label={`Undo 1 rep on ${goal.title}`}
-                    className="inline-flex items-center justify-center gap-1 min-h-[46px] min-w-[56px] px-3 rounded-xl border border-[#35433B] bg-[#141916] font-mono text-xs font-medium text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>1</span>
-                  </button>
                 </div>
+
+                {/* 7-Column Interactive Monthly Calendar Grid */}
+                <div
+                  className="rounded-xl border border-[#28322C] bg-[#141916] p-2.5 space-y-1.5"
+                  role="group"
+                  aria-label={`${formatMonthTitle(selectedMonth)} calendar for ${goal.title}`}
+                  data-testid={`goal-calendar-${goal.id}`}
+                >
+                  <div className="grid grid-cols-7 gap-1.5 text-center" aria-hidden="true">
+                    {WEEKDAY_HEADERS.map((letter, idx) => (
+                      <span
+                        key={`${letter}-${idx}`}
+                        className="py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8E988E]"
+                      >
+                        {letter}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {Array.from({ length: calendar.firstWeekday }, (_, idx) => (
+                      <span
+                        key={`spacer-${idx}`}
+                        aria-hidden="true"
+                        className="min-h-[36px]"
+                      />
+                    ))}
+
+                    {calendar.days.map((cell) => {
+                      const isFuture = cell.dateKey > todayKey;
+                      const isToday = cell.dateKey === todayKey;
+                      const isDone = completedSet.has(cell.dateKey);
+
+                      let cellClass = '';
+                      if (isFuture) {
+                        cellClass =
+                          'border border-dashed border-[#2C352F] bg-transparent text-[#556058] cursor-not-allowed opacity-70';
+                      } else if (isDone) {
+                        cellClass = `border border-[#EFECE4] bg-[#EFECE4] text-[#131715] font-bold hover:bg-[#FAF7F0] active:scale-95 ${
+                          isToday
+                            ? 'ring-1 ring-[#EFECE4] ring-offset-1 ring-offset-[#141916]'
+                            : ''
+                        }`;
+                      } else if (isToday) {
+                        cellClass =
+                          'border-2 border-[#EFECE4] bg-[#1B221E] text-[#EFECE4] font-bold hover:bg-[#242E28] active:scale-95';
+                      } else {
+                        cellClass =
+                          'border border-[#2C3731] bg-[#131715] text-[#9AA49C] font-medium hover:border-[#627369] hover:text-[#EFECE4] active:scale-95';
+                      }
+
+                      return (
+                        <button
+                          key={cell.dateKey}
+                          type="button"
+                          disabled={isFuture}
+                          onClick={() => handleToggleDay(goal.id, cell.dateKey)}
+                          aria-pressed={isDone}
+                          aria-label={`${cell.shortLabel} for ${goal.title}: ${
+                            isFuture
+                              ? 'future day'
+                              : isDone
+                                ? 'checked off'
+                                : isToday
+                                  ? 'today, not checked off'
+                                  : 'not checked off'
+                          }`}
+                          data-date={cell.dateKey}
+                          data-state={
+                            isFuture
+                              ? 'future'
+                              : isDone
+                                ? 'done'
+                                : isToday
+                                  ? 'today'
+                                  : 'past'
+                          }
+                          className={`relative flex min-h-[36px] w-full items-center justify-center rounded-lg font-mono text-xs tabular-nums transition-all touch-manipulation select-none ${cellClass}`}
+                        >
+                          <span>{cell.day}</span>
+                          {isDone && (
+                            <Check
+                              className="absolute top-0.5 right-0.5 w-2.5 h-2.5 text-[#131715]"
+                              strokeWidth={3}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Compact Visual Summary Strip */}
+                <p
+                  data-testid={`goal-summary-${goal.id}`}
+                  className="px-0.5 font-mono text-[11px] tabular-nums text-[#A8B0A6]"
+                >
+                  {doneCount} of {goal.targetReps} target days · Last done: {lastDoneLabel}
+                </p>
 
                 {/* Expandable Spark Pool */}
                 <div className="pt-1 border-t border-[#26302A]">
@@ -330,7 +496,7 @@ export function CompassTab({
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => toggleSparkPanel(goal.id)}
-                    className="w-full flex items-center justify-between gap-2 min-h-[40px] text-left text-xs font-medium text-[#CBD3C9] hover:text-[#EFECE4]"
+                    className="w-full flex items-center justify-between gap-2 min-h-[40px] text-left text-xs font-medium text-[#CBD3C9] hover:text-[#EFECE4] touch-manipulation"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-[#E2A857]" aria-hidden="true" />
@@ -364,7 +530,7 @@ export function CompassTab({
                                 type="button"
                                 onClick={() => void handleRemoveInlineSpark(goal, spark)}
                                 aria-label={`Remove spark "${spark}" from ${goal.title}`}
-                                className="flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-lg text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4]"
+                                className="flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-lg text-[#A8B0A6] hover:bg-[#242E28] hover:text-[#EFECE4] touch-manipulation"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -396,12 +562,12 @@ export function CompassTab({
                           maxLength={80}
                           placeholder="Add a 2-minute spark action..."
                           aria-label={`Add spark action to ${goal.title}`}
-                          className="flex-1 min-h-[42px] rounded-xl border border-[#35433B] bg-[#131715] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
+                          className="flex-1 min-h-[42px] rounded-xl border border-[#35433B] bg-[#131715] px-3 text-base sm:text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
                         />
                         <button
                           type="submit"
                           aria-label={`Save spark to ${goal.title}`}
-                          className="min-h-[42px] px-3 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] whitespace-nowrap"
+                          className="min-h-[42px] px-3 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] whitespace-nowrap touch-manipulation"
                         >
                           Add
                         </button>
@@ -422,31 +588,36 @@ export function CompassTab({
             Archived ({archivedGoals.length})
           </h2>
           <ul className="space-y-2">
-            {archivedGoals.map((goal) => (
-              <li
-                key={goal.id}
-                className="flex items-center justify-between gap-2.5 rounded-xl border border-[#28322C] bg-[#161C19] px-3.5 py-2.5"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <PillarBadge pillar={goal.pillar} compact />
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-[#A8B0A6] truncate">{goal.title}</p>
-                    <p className="font-mono text-[11px] tabular-nums text-[#768077]">
-                      {goal.currentReps} / {goal.targetReps} reps saved
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void onSaveGoal({ ...goal, active: true })}
-                  aria-label={`Restore ${goal.title}`}
-                  className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-lg border border-[#35433B] text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4] whitespace-nowrap shrink-0"
+            {archivedGoals.map((goal) => {
+              const savedCount = Array.isArray(goal.completedDates)
+                ? goal.completedDates.length
+                : goal.currentReps;
+              return (
+                <li
+                  key={goal.id}
+                  className="flex items-center justify-between gap-2.5 rounded-xl border border-[#28322C] bg-[#161C19] px-3.5 py-2.5"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Restore</span>
-                </button>
-              </li>
-            ))}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <PillarBadge pillar={goal.pillar} compact />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#A8B0A6] truncate">{goal.title}</p>
+                      <p className="font-mono text-[11px] tabular-nums text-[#768077]">
+                        {savedCount} / {goal.targetReps} days saved
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void onSaveGoal({ ...goal, active: true })}
+                    aria-label={`Restore ${goal.title}`}
+                    className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-lg border border-[#35433B] text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4] whitespace-nowrap shrink-0 touch-manipulation"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Restore</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

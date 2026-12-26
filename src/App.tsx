@@ -12,11 +12,13 @@ import {
   getAllMonthlyGoals,
   importAllStores,
   insertDemoDatasetSurgical,
+  markGoalDateCompleted,
   saveDailyLog,
   saveExperiment,
   saveHabit,
   saveJournalEntry,
   saveMonthlyGoal,
+  toggleGoalDate,
 } from './db/store';
 import {
   loadNotificationSettings,
@@ -863,16 +865,28 @@ export default function App() {
     await saveMonthlyGoal(cleanGoal);
   }, []);
 
-  const handleAdjustGoalRep = useCallback(async (goalId: string, delta: 1 | -1) => {
+  const handleToggleGoalDate = useCallback(async (goalId: string, dateKey: string) => {
     const existing = goalsRef.current.find((g) => g.id === goalId);
     if (!existing) return;
-    const nextReps = Math.max(0, existing.currentReps + delta);
-    const updated: MonthlyGoal = { ...existing, currentReps: nextReps };
+    const updated = toggleGoalDate(existing, dateKey);
     const nextGoals = goalsRef.current.map((g) => (g.id === goalId ? updated : g));
     goalsRef.current = nextGoals;
     setMonthlyGoals(nextGoals);
     await saveMonthlyGoal(updated);
   }, []);
+
+  const handleCheckOffGoalToday = useCallback(
+    async (goalId: string) => {
+      const existing = goalsRef.current.find((g) => g.id === goalId);
+      if (!existing) return;
+      const updated = markGoalDateCompleted(existing, todayKey);
+      const nextGoals = goalsRef.current.map((g) => (g.id === goalId ? updated : g));
+      goalsRef.current = nextGoals;
+      setMonthlyGoals(nextGoals);
+      await saveMonthlyGoal(updated);
+    },
+    [todayKey]
+  );
 
   const handleSaveExperiment = useCallback(async (experiment: Experiment) => {
     const exists = experimentsRef.current.some((e) => e.id === experiment.id);
@@ -1232,9 +1246,10 @@ export default function App() {
               {activeTab === 'compass' && (
                 <CompassTab
                   currentMonthKey={getLocalMonthKey(selectedDate)}
+                  todayKey={todayKey}
                   goals={monthlyGoals}
                   onSaveGoal={handleSaveGoal}
-                  onAdjustGoalRep={handleAdjustGoalRep}
+                  onToggleGoalDate={handleToggleGoalDate}
                 />
               )}
 
@@ -1269,12 +1284,13 @@ export default function App() {
         <HelperSheet
           isOpen={helperOpen}
           anchorDate={selectedDate}
+          todayKey={todayKey}
           logsByDate={logsByDate}
           habits={habits}
           goals={monthlyGoals}
           onClose={() => setHelperOpen(false)}
           onRecordUnstickWin={handleRecordUnstickWin}
-          onIncrementGoalRep={(goalId) => handleAdjustGoalRep(goalId, 1)}
+          onCheckOffGoalToday={handleCheckOffGoalToday}
         />
 
         {/* Pass 9A: Camp Keepsake Album Drawer */}

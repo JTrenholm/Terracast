@@ -39,6 +39,7 @@ export interface MonthlyGoal {
   pillar: Pillar;
   targetReps: number;
   currentReps: number;
+  completedDates?: string[]; // Unique sorted local YYYY-MM-DD keys
   sparkActions: string[];
   active: boolean;
   createdAt: number;
