@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Contrast, WifiOff } from 'lucide-react';
+import { Bell, WifiOff } from 'lucide-react';
 import {
   clearDemoRecords,
   createEmptyDailyLog,
@@ -90,7 +90,6 @@ import { JournalTab } from './components/JournalTab';
 import { KeepsakeAlbumDrawer } from './components/KeepsakeAlbumDrawer';
 import { LabTab } from './components/LabTab';
 import { OnboardingTour } from './components/OnboardingTour';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { TodayTab } from './components/TodayTab';
 import { WellnessBanner } from './components/WellnessBanner';
@@ -126,6 +125,13 @@ export default function App() {
   );
 
   const [bwPreview, setBwPreview] = useState<boolean>(() => loadUserProfile().preferredGrayscale);
+  const [devMode, setDevMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('terracast_dev_mode_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -183,6 +189,16 @@ export default function App() {
   const enforceInstallGate = shouldEnforceInstallGate(isStandalone, isDevFrame);
   const isLabMode = activeTab === 'lab';
 
+  // On standalone startup, politely request persistent local storage
+  useEffect(() => {
+    if (!isStandalone) return;
+    try {
+      void navigator.storage?.persist?.().catch(() => undefined);
+    } catch {
+      // Silently ignore unsupported StorageManager APIs
+    }
+  }, [isStandalone]);
+
   // Initial local IndexedDB hydration + starter habit seeding
   useEffect(() => {
     let cancelled = false;
@@ -233,6 +249,14 @@ export default function App() {
 
   const allLogs = useMemo(() => Array.from(logsByDate.values()), [logsByDate]);
   const allJournals = useMemo(() => Array.from(journalsByDate.values()), [journalsByDate]);
+  const hasDemoData = useMemo(
+    () =>
+      allLogs.some((l) => l.isDemo === true) ||
+      allJournals.some((j) => j.isDemo === true) ||
+      monthlyGoals.some((g) => g.isDemo === true) ||
+      experiments.some((e) => e.isDemo === true),
+    [allLogs, allJournals, monthlyGoals, experiments]
+  );
 
   const selectedLog = useMemo(
     () => logsByDate.get(selectedDate) ?? createEmptyDailyLog(selectedDate),
@@ -776,6 +800,28 @@ export default function App() {
     setProfile(saved);
   }, []);
 
+  const handleToggleBwPreview = useCallback((enabled: boolean) => {
+    setBwPreview(enabled);
+    const saved = saveUserProfile({
+      ...profileRef.current,
+      preferredGrayscale: enabled,
+    });
+    profileRef.current = saved;
+    setProfile(saved);
+  }, []);
+
+  const handleSetDevMode = useCallback((enabled: boolean) => {
+    setDevMode(enabled);
+    try {
+      window.localStorage.setItem('terracast_dev_mode_v1', String(enabled));
+    } catch {
+      // Ignore storage quota / private-mode restrictions
+    }
+    if (!enabled) {
+      setSandboxConfig((prev) => (prev.enabled ? { ...prev, enabled: false } : prev));
+    }
+  }, []);
+
   const handleUpdateCustomChipsPrefs = useCallback((next: CustomChipsPrefs) => {
     const saved = saveCustomChipsPrefs(next);
     setCustomChipsPrefs(saved);
@@ -1022,90 +1068,71 @@ export default function App() {
             : 'bg-[#131715] sm:border-[#212A25]'
         }`}
       >
-        {/* Top App Bar (permanently pinned shrink-0) */}
+        {/* Top App Bar (permanently pinned shrink-0 with iOS safe-area top inset) */}
         <header
-          className={`shrink-0 z-30 flex items-center justify-between gap-1.5 h-14 px-3.5 border-b transition-colors duration-200 ${
+          className={`shrink-0 z-30 pt-[env(safe-area-inset-top)] border-b transition-colors duration-200 ${
             isLabMode
               ? 'bg-[#0E1014] border-[#252A34]'
               : 'bg-[#131715] border-[#222B26]'
           }`}
         >
-          <span
-            data-testid="header-camp-name"
-            className={`text-base font-semibold tracking-tight truncate max-w-[130px] shrink-0 ${
-              isLabMode ? 'text-[#F1F5F9]' : 'text-[#EFECE4]'
-            }`}
-          >
-            {!isLabMode && profile.campName ? profile.campName : 'Terracast'}
-          </span>
-
-          <div className="flex items-center gap-1 min-w-0">
-            {(activeTab === 'today' || activeTab === 'journal') && (
-              <DateNavigator
-                selectedDate={selectedDate}
-                todayKey={todayKey}
-                onChangeDate={handleChangeDate}
-              />
-            )}
-            {activeTab === 'lab' && (
-              <span className="font-mono text-[11px] text-[#94A3B8] whitespace-nowrap mr-1">
-                Lab Mode
-              </span>
-            )}
-
-            {/* Wellness Reminders & Settings Bell */}
-            <button
-              type="button"
-              onClick={() => {
-                setPermissionState(getNotificationPermissionState());
-                setSettingsOpen(true);
-              }}
-              title="Wellness Reminders & Settings"
-              aria-label="Wellness Reminders and Settings"
-              data-testid="open-settings-bell-btn"
-              data-tour="header-bell"
-              className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                settingsOpen
-                  ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                  : isLabMode
-                    ? 'border-[#252A34] bg-[#161920] text-[#94A3B8] hover:text-[#F1F5F9]'
-                    : 'border-[#2B362F] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4]'
+          <div className="flex items-center justify-between gap-1.5 h-14 px-3.5">
+            <span
+              data-testid="header-camp-name"
+              className={`text-base font-semibold tracking-tight truncate max-w-[150px] shrink-0 ${
+                isLabMode ? 'text-[#F1F5F9]' : 'text-[#EFECE4]'
               }`}
             >
-              <Bell className="w-4 h-4" aria-hidden="true" />
-              {notificationSettings.masterEnabled && (
-                <span
-                  aria-hidden="true"
-                  data-testid="bell-active-dot"
-                  className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full border ${
-                    settingsOpen
-                      ? 'bg-[#131715] border-[#EFECE4]'
-                      : 'bg-[#EFECE4] border-[#131715]'
-                  }`}
+              {!isLabMode && profile.campName ? profile.campName : 'Terracast'}
+            </span>
+
+            <div className="flex items-center gap-1.5 min-w-0">
+              {(activeTab === 'today' || activeTab === 'journal') && (
+                <DateNavigator
+                  selectedDate={selectedDate}
+                  todayKey={todayKey}
+                  onChangeDate={handleChangeDate}
                 />
               )}
-            </button>
+              {activeTab === 'lab' && (
+                <span className="font-mono text-[11px] text-[#94A3B8] whitespace-nowrap mr-1">
+                  Lab Mode
+                </span>
+              )}
 
-            {/* Monochrome / B&W Preview Toggle */}
-            <button
-              type="button"
-              onClick={() => setBwPreview((v) => !v)}
-              title="Preview B&W Mode"
-              aria-label="Preview B&W Mode"
-              aria-pressed={bwPreview}
-              data-testid="bw-preview-toggle"
-              className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                bwPreview
-                  ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                  : isLabMode
-                    ? 'border-[#252A34] bg-[#161920] text-[#94A3B8] hover:text-[#F1F5F9]'
-                    : 'border-[#2B362F] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4]'
-              }`}
-            >
-              <Contrast className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <PWAInstallButton isLabMode={isLabMode} />
+              {/* Wellness Reminders & Settings Bell */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPermissionState(getNotificationPermissionState());
+                  setSettingsOpen(true);
+                }}
+                title="Settings & Wellness Alerts"
+                aria-label="Settings and Wellness Alerts"
+                data-testid="open-settings-bell-btn"
+                data-tour="header-bell"
+                className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border transition-colors shrink-0 ${
+                  settingsOpen
+                    ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
+                    : isLabMode
+                      ? 'border-[#252A34] bg-[#161920] text-[#94A3B8] hover:text-[#F1F5F9]'
+                      : 'border-[#2B362F] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4]'
+                }`}
+              >
+                <Bell className="w-4 h-4" aria-hidden="true" />
+                {notificationSettings.masterEnabled && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="bell-active-dot"
+                    className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full border ${
+                      settingsOpen
+                        ? 'bg-[#131715] border-[#EFECE4]'
+                        : 'bg-[#EFECE4] border-[#131715]'
+                    }`}
+                  />
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -1214,6 +1241,7 @@ export default function App() {
               {activeTab === 'lab' && (
                 <LabTab
                   todayKey={todayKey}
+                  devMode={devMode}
                   allLogs={allLogs}
                   allJournals={allJournals}
                   habits={habits}
@@ -1268,6 +1296,9 @@ export default function App() {
           profile={profile}
           settings={notificationSettings}
           permissionState={permissionState}
+          bwPreview={bwPreview}
+          devMode={devMode}
+          hasDemoData={hasDemoData}
           sandboxEnabled={sandboxConfig.enabled}
           focusSection={settingsFocusSection}
           onClearFocusSection={() => setSettingsFocusSection(null)}
@@ -1277,6 +1308,10 @@ export default function App() {
           }}
           onUpdateProfile={handleUpdateProfile}
           onUpdateSettings={handleUpdateNotificationSettings}
+          onToggleBwPreview={handleToggleBwPreview}
+          onSetDevMode={handleSetDevMode}
+          onLoadDemoData={handleLoadDemoData}
+          onClearDemoData={handleClearDemoData}
           onRequestPermission={handleRequestNotificationPermission}
           onTestCheckIn={handleTestCheckInNudge}
           onPreviewCurtain={handlePreviewCurtain}

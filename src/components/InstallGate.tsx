@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import type { BrowserPlatform } from '../utils/pwaInstall';
+import { isIosInAppBrowser, type BrowserPlatform } from '../utils/pwaInstall';
 
 interface InstallGateProps {
   previewMode?: boolean;
@@ -204,6 +204,7 @@ export function InstallGate({ previewMode = false, onExitPreview }: InstallGateP
   const [previewCheckNotice, setPreviewCheckNotice] = useState(false);
 
   const guide = getPlatformGuide(platform);
+  const isIosInApp = isIosInAppBrowser();
   const showInstalledConfirmation = justInstalled || (isInstalled && !previewMode);
 
   const handleInstallClick = async () => {
@@ -236,9 +237,9 @@ export function InstallGate({ previewMode = false, onExitPreview }: InstallGateP
       aria-label="Install Terracast"
       data-testid="install-gate"
       data-preview-mode={previewMode ? 'true' : 'false'}
-      className="fixed inset-0 z-50 h-[100dvh] w-full overflow-y-auto overscroll-contain bg-[#0E1210] text-[#EFECE4]"
+      className="fixed inset-0 z-50 h-[100dvh] w-full overflow-y-auto overscroll-contain bg-[#0E1210] text-[#EFECE4] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col justify-center px-5 py-10">
+      <div className="relative mx-auto flex min-h-full w-full max-w-[480px] flex-col justify-center px-5 py-10">
         {previewMode && onExitPreview && (
           <button
             type="button"
@@ -321,6 +322,17 @@ export function InstallGate({ previewMode = false, onExitPreview }: InstallGateP
                   3 Steps
                 </span>
               </div>
+
+              {isIosInApp && (
+                <p
+                  role="note"
+                  data-testid="ios-inapp-browser-callout"
+                  className="rounded-xl border-2 border-[#EFECE4] bg-[#111513] px-3 py-2 text-xs font-medium leading-snug text-[#EFECE4]"
+                >
+                  Tap <strong>&ldquo;Open in Safari&rdquo;</strong> first, then tap{' '}
+                  <strong>Share &rarr; Add to Home Screen</strong>.
+                </p>
+              )}
 
               <ol className="space-y-3">
                 {guide.steps.map((step, idx) => (

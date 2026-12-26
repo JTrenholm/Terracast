@@ -7,9 +7,12 @@ import {
   ChevronUp,
   Clock,
   Compass,
+  Contrast,
+  Database,
   Download,
   Eye,
   FlaskConical,
+  Lock,
   Moon,
   PhoneOff,
   Plus,
@@ -55,12 +58,29 @@ interface SettingsDrawerProps {
   profile: UserProfile;
   settings: NotificationSettings;
   permissionState: BrowserNotificationPermission;
+  bwPreview: boolean;
+  devMode: boolean;
+  hasDemoData: boolean;
   sandboxEnabled: boolean;
   focusSection?: 'sleep' | null;
   onClearFocusSection?: () => void;
   onClose: () => void;
   onUpdateProfile: (next: UserProfile) => void;
   onUpdateSettings: (next: NotificationSettings) => void;
+  onToggleBwPreview: (enabled: boolean) => void;
+  onSetDevMode: (enabled: boolean) => void;
+  onLoadDemoData: () => Promise<{
+    logsAdded: number;
+    journalsAdded: number;
+    goalsAdded: number;
+    experimentsAdded: number;
+  }>;
+  onClearDemoData: () => Promise<{
+    logsRemoved: number;
+    journalsRemoved: number;
+    goalsRemoved: number;
+    experimentsRemoved: number;
+  }>;
   onRequestPermission: () => Promise<void>;
   onTestCheckIn: () => void;
   onPreviewCurtain: (mode: CurtainMode) => void;
@@ -161,12 +181,19 @@ export function SettingsDrawer({
   profile,
   settings,
   permissionState,
+  bwPreview,
+  devMode,
+  hasDemoData,
   sandboxEnabled,
   focusSection,
   onClearFocusSection,
   onClose,
   onUpdateProfile,
   onUpdateSettings,
+  onToggleBwPreview,
+  onSetDevMode,
+  onLoadDemoData,
+  onClearDemoData,
   onRequestPermission,
   onTestCheckIn,
   onPreviewCurtain,
@@ -187,8 +214,13 @@ export function SettingsDrawer({
   const [qaOpen, setQaOpen] = useState(false);
   const [diagReport, setDiagReport] = useState<DiagnosticsReport | null>(null);
   const [diagDetailsOpen, setDiagDetailsOpen] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
+  const [devToast, setDevToast] = useState<string | null>(null);
   const [highlightSleep, setHighlightSleep] = useState(false);
   const sleepAnchorRef = useRef<HTMLDivElement | null>(null);
+  const versionTapsRef = useRef<number[]>([]);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -213,7 +245,75 @@ export function SettingsDrawer({
     };
   }, [isOpen, focusSection, onClearFocusSection]);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!isOpen) return null;
+
+  const handleVersionTap = () => {
+    if (devMode) return;
+    const now = Date.now();
+    const recent = versionTapsRef.current.filter((ts) => now - ts <= 3000);
+    recent.push(now);
+    versionTapsRef.current = recent;
+
+    if (recent.length >= 7) {
+      versionTapsRef.current = [];
+      onSetDevMode(true);
+      setQaOpen(true);
+      setDevToast('Developer tools unlocked');
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setDevToast(null);
+      }, 3000);
+    }
+  };
+
+  const handleVaultLoadDemo = async () => {
+    setDemoBusy(true);
+    setDemoNotice(null);
+    try {
+      const res = await onLoadDemoData();
+      setDemoNotice(
+        `Loaded ${res.logsAdded} demo days, ${res.journalsAdded} journals, ${res.goalsAdded} goals, and ${res.experimentsAdded} trial (real data untouched).`
+      );
+    } catch (err) {
+      setDemoNotice(err instanceof Error ? err.message : 'Unable to load demo dataset.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const handleVaultClearDemo = async () => {
+    setDemoBusy(true);
+    setDemoNotice(null);
+    try {
+      const res = await onClearDemoData();
+      setDemoNotice(
+        `Cleared ${res.logsRemoved} demo days, ${res.journalsRemoved} journals, ${res.goalsRemoved} goals, and ${res.experimentsRemoved} trial.`
+      );
+    } catch (err) {
+      setDemoNotice(err instanceof Error ? err.message : 'Unable to clear demo data.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const handleLockDevTools = () => {
+    if (sandboxEnabled) {
+      onToggleSandbox(false);
+    }
+    setQaOpen(false);
+    setDemoNotice(null);
+    onSetDevMode(false);
+  };
 
   const customCount = settings.reminders.filter((r) => r.kind === 'custom').length;
   const canAddCustom = customCount < MAX_CUSTOM_REMINDERS;
@@ -323,28 +423,30 @@ export function SettingsDrawer({
       data-testid="settings-drawer"
       className="fixed inset-0 z-40 flex justify-center bg-black/75"
     >
-      <div className="flex h-[100dvh] w-full max-w-[480px] flex-col bg-[#131715] text-[#EFECE4] sm:border-x sm:border-[#2A342E]">
-        {/* Sticky Drawer Header */}
-        <div className="shrink-0 flex items-center justify-between gap-2 h-14 px-4 border-b border-[#26302A] bg-[#131715]">
-          <div className="flex items-center gap-2 min-w-0">
-            <Bell className="w-4 h-4 text-[#EFECE4] shrink-0" aria-hidden="true" />
-            <h2 className="text-sm font-semibold tracking-tight text-[#EFECE4] truncate">
-              Wellness Reminders &amp; Alerts
-            </h2>
+      <div className="relative flex h-[100dvh] w-full max-w-[480px] flex-col bg-[#131715] text-[#EFECE4] sm:border-x sm:border-[#2A342E]">
+        {/* Sticky Drawer Header with iOS safe-area inset */}
+        <div className="shrink-0 pt-[env(safe-area-inset-top)] border-b border-[#26302A] bg-[#131715]">
+          <div className="flex items-center justify-between gap-2 h-14 px-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-[#EFECE4] shrink-0" aria-hidden="true" />
+              <h2 className="text-sm font-semibold tracking-tight text-[#EFECE4] truncate">
+                Settings &amp; Wellness Alerts
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              data-testid="close-settings-drawer-btn"
+              className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[#2F3B34] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4] shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close wellness settings"
-            data-testid="close-settings-drawer-btn"
-            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[#2F3B34] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4] shrink-0"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
         </div>
 
         {/* Scrollable Settings Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-4">
           {/* 0. Camp Profile & App Install */}
           <section
             aria-label="Camp profile and app install"
@@ -513,24 +615,8 @@ export function SettingsDrawer({
               </button>
             )}
 
-            {/* Preview Forced Install Gate & Replay Personalization Tour */}
+            {/* Replay Personalization Tour */}
             <div className="grid grid-cols-1 gap-2 pt-2 border-t border-[#26302A]">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onPreviewInstallGate();
-                }}
-                data-testid="preview-install-gate-btn"
-                className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[#35423A] bg-[#131715] px-3.5 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4]"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Smartphone className="w-3.5 h-3.5 text-[#CBD3C9]" aria-hidden="true" />
-                  <span>Preview Forced Install Gate</span>
-                </span>
-                <span className="font-mono text-[10px] text-[#9AA49C]">Standalone Lock</span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => {
@@ -549,6 +635,37 @@ export function SettingsDrawer({
                   <span>Safe</span>
                 </span>
               </button>
+            </div>
+          </section>
+
+          {/* 0.5 Display Preferences */}
+          <section
+            aria-label="Display preferences"
+            data-testid="settings-display-section"
+            className="rounded-2xl border border-[#2C3630] bg-[#1B211E] p-4 space-y-3"
+          >
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#A8B0A6]">
+              Display
+            </h3>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#344139] bg-[#131715] text-[#EFECE4]">
+                  <Contrast className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#EFECE4]">Minimalist B&amp;W Mode</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[#A8B0A6]">
+                    Crisp grayscale palette across the terrarium, habits, and analytics.
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={bwPreview}
+                onChange={onToggleBwPreview}
+                ariaLabel="Toggle Minimalist B&W Mode"
+                testId="bw-preview-toggle"
+              />
             </div>
           </section>
 
@@ -1057,157 +1174,261 @@ export function SettingsDrawer({
             </div>
           </section>
 
-          {/* 5. Collapsed-by-default QA Diagnostics & Visual Time-Lapse Sandbox */}
-          <section
-            aria-label="QA diagnostics and visual sandbox"
-            data-testid="qa-diagnostics-section"
-            className="rounded-2xl border border-[#2C3630] bg-[#1B211E] overflow-hidden"
-          >
-            <button
-              type="button"
-              onClick={() => setQaOpen((prev) => !prev)}
-              aria-expanded={qaOpen}
-              data-testid="qa-accordion-toggle"
-              className="w-full flex min-h-[48px] items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#202723] transition-colors"
+          {/* 5. Hidden Developer Vault (strictly gated behind 7-tap unlock) */}
+          {devMode && (
+            <section
+              aria-label="Developer Vault"
+              data-testid="developer-vault-section"
+              className="rounded-2xl border border-[#3B4940] bg-[#1B211E] overflow-hidden"
             >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <FlaskConical className="w-4 h-4 text-[#CBD3C9] shrink-0" aria-hidden="true" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#EFECE4] truncate">
-                  QA Diagnostics &amp; Visual Sandbox
+              <button
+                type="button"
+                onClick={() => setQaOpen((prev) => !prev)}
+                aria-expanded={qaOpen}
+                data-testid="qa-accordion-toggle"
+                className="w-full flex min-h-[48px] items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#202723] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <FlaskConical className="w-4 h-4 text-[#EFECE4] shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#EFECE4] truncate">
+                    Developer Vault
+                  </span>
                 </span>
-              </span>
-              {qaOpen ? (
-                <ChevronUp className="w-4 h-4 text-[#A8B0A6] shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#A8B0A6] shrink-0" aria-hidden="true" />
-              )}
-            </button>
+                {qaOpen ? (
+                  <ChevronUp className="w-4 h-4 text-[#A8B0A6] shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#A8B0A6] shrink-0" aria-hidden="true" />
+                )}
+              </button>
 
-            {qaOpen && (
-              <div className="border-t border-[#26302A] p-4 space-y-3">
-                <p className="text-[11px] leading-relaxed text-[#A8B0A6]">
-                  100% isolated in-memory verification—never writes to or modifies your saved data.
-                </p>
-
-                {/* 1-Tap Logic Self-Check */}
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const report = runSelfDiagnostics();
-                      setDiagReport(report);
-                    }}
-                    data-testid="run-logic-self-check-btn"
-                    className="w-full flex min-h-[42px] items-center justify-center gap-2 rounded-xl border-2 border-[#EFECE4] bg-[#EFECE4] px-3.5 text-xs font-semibold text-[#131715] hover:bg-white transition-colors"
-                  >
-                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Run Logic Self-Check</span>
-                  </button>
-
-                  {diagReport && (
-                    <div
-                      data-testid="diag-summary-card"
-                      className="rounded-xl border border-[#35423A] bg-[#131715] p-3 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          data-testid="diag-pass-count"
-                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold ${
-                            diagReport.allPassed
-                              ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                              : 'border-dashed border-[#EFECE4] bg-[#1B211E] text-[#EFECE4]'
-                          }`}
-                        >
-                          {diagReport.allPassed ? (
-                            <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
-                          ) : (
-                            <X className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
-                          )}
-                          <span>
-                            {diagReport.passedCount}/{diagReport.totalCount} Passed
-                          </span>
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => setDiagDetailsOpen((v) => !v)}
-                          data-testid="diag-details-toggle"
-                          className="font-mono text-[11px] text-[#CBD3C9] underline underline-offset-2 hover:text-[#EFECE4]"
-                        >
-                          {diagDetailsOpen ? 'Hide Details' : 'View Details'}
-                        </button>
-                      </div>
-
-                      {diagDetailsOpen && (
-                        <ul className="space-y-1.5 pt-2 border-t border-[#26302A]">
-                          {diagReport.checks.map((c) => (
-                            <li
-                              key={c.id}
-                              data-testid={`diag-check-${c.id}`}
-                              className="rounded-lg border border-[#28322C] bg-[#171C19] px-2.5 py-2 space-y-0.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-semibold text-[#EFECE4]">
-                                  {c.name}
-                                </span>
-                                <span className="font-mono text-[10px] font-bold text-[#EFECE4] shrink-0">
-                                  {c.passed ? '[PASS]' : '[FAIL]'}
-                                </span>
-                              </div>
-                              <p className="text-[10px] leading-snug text-[#A8B0A6]">
-                                {c.summary}
-                              </p>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Non-Destructive Terrarium Time-Lapse Sandbox Toggle */}
-                <div className="pt-3 border-t border-[#26302A] space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#EFECE4]">
-                        Terrarium Time-Lapse Sandbox
-                      </p>
-                      <p className="text-[11px] text-[#A8B0A6]">
-                        Preview Tiers, Evergreen, Ruins, Seasons &amp; Weather live on Today.
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={sandboxEnabled}
-                      onChange={(next) => {
-                        onToggleSandbox(next);
-                        if (next) {
-                          onClose();
-                        }
-                      }}
-                      ariaLabel="Toggle Terrarium Time-Lapse Sandbox"
-                      testId="toggle-visual-sandbox"
-                    />
-                  </div>
-
-                  {!sandboxEnabled && (
+              {qaOpen && (
+                <div className="border-t border-[#26302A] p-4 space-y-4">
+                  {/* 1. Run Logic Self-Check (10/10 Diagnostics) */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] leading-relaxed text-[#A8B0A6]">
+                      100% isolated in-memory verification—never writes to or modifies saved data.
+                    </p>
                     <button
                       type="button"
                       onClick={() => {
-                        onToggleSandbox(true);
-                        onClose();
+                        const report = runSelfDiagnostics();
+                        setDiagReport(report);
                       }}
-                      data-testid="launch-visual-sandbox-btn"
-                      className="w-full flex min-h-[38px] items-center justify-center gap-2 rounded-xl border border-[#35423A] bg-[#131715] px-3 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4]"
+                      data-testid="run-logic-self-check-btn"
+                      className="w-full flex min-h-[42px] items-center justify-center gap-2 rounded-xl border-2 border-[#EFECE4] bg-[#EFECE4] px-3.5 text-xs font-semibold text-[#131715] hover:bg-white transition-colors"
                     >
-                      <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Open Visual Sandbox on Today Tab</span>
+                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Run Logic Self-Check (10/10 Diagnostics)</span>
                     </button>
-                  )}
+
+                    {diagReport && (
+                      <div
+                        data-testid="diag-summary-card"
+                        className="rounded-xl border border-[#35423A] bg-[#131715] p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            data-testid="diag-pass-count"
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                              diagReport.allPassed
+                                ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
+                                : 'border-dashed border-[#EFECE4] bg-[#1B211E] text-[#EFECE4]'
+                            }`}
+                          >
+                            {diagReport.allPassed ? (
+                              <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
+                            ) : (
+                              <X className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
+                            )}
+                            <span>
+                              {diagReport.passedCount}/{diagReport.totalCount} Passed
+                            </span>
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setDiagDetailsOpen((v) => !v)}
+                            data-testid="diag-details-toggle"
+                            className="font-mono text-[11px] text-[#CBD3C9] underline underline-offset-2 hover:text-[#EFECE4]"
+                          >
+                            {diagDetailsOpen ? 'Hide Details' : 'View Details'}
+                          </button>
+                        </div>
+
+                        {diagDetailsOpen && (
+                          <ul className="space-y-1.5 pt-2 border-t border-[#26302A]">
+                            {diagReport.checks.map((c) => (
+                              <li
+                                key={c.id}
+                                data-testid={`diag-check-${c.id}`}
+                                className="rounded-lg border border-[#28322C] bg-[#171C19] px-2.5 py-2 space-y-0.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-[#EFECE4]">
+                                    {c.name}
+                                  </span>
+                                  <span className="font-mono text-[10px] font-bold text-[#EFECE4] shrink-0">
+                                    {c.passed ? '[PASS]' : '[FAIL]'}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] leading-snug text-[#A8B0A6]">
+                                  {c.summary}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Terrarium Time-Lapse Sandbox Toggle */}
+                  <div className="pt-3 border-t border-[#26302A] space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#EFECE4]">
+                          Terrarium Time-Lapse Sandbox
+                        </p>
+                        <p className="text-[11px] text-[#A8B0A6]">
+                          Preview Tiers, Evergreen, Ruins, Seasons &amp; Weather live on Today.
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={sandboxEnabled}
+                        onChange={(next) => {
+                          onToggleSandbox(next);
+                          if (next) {
+                            onClose();
+                          }
+                        }}
+                        ariaLabel="Toggle Terrarium Time-Lapse Sandbox"
+                        testId="toggle-visual-sandbox"
+                      />
+                    </div>
+
+                    {!sandboxEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onToggleSandbox(true);
+                          onClose();
+                        }}
+                        data-testid="launch-visual-sandbox-btn"
+                        className="w-full flex min-h-[38px] items-center justify-center gap-2 rounded-xl border border-[#35423A] bg-[#131715] px-3 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4]"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Open Visual Sandbox on Today Tab</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 3. Load / Clear 45-Day Demo Data */}
+                  <div className="pt-3 border-t border-[#26302A] space-y-2">
+                    <button
+                      type="button"
+                      disabled={demoBusy}
+                      onClick={() => void handleVaultLoadDemo()}
+                      data-testid="vault-load-demo-btn"
+                      className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[#35423A] bg-[#131715] px-3.5 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4] disabled:opacity-50"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Database className="w-3.5 h-3.5 text-[#CBD3C9]" aria-hidden="true" />
+                        <span>Load 45-Day Demo Data</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#9AA49C]">Non-destructive</span>
+                    </button>
+
+                    {hasDemoData && (
+                      <button
+                        type="button"
+                        disabled={demoBusy}
+                        onClick={() => void handleVaultClearDemo()}
+                        data-testid="vault-clear-demo-btn"
+                        className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-dashed border-[#6A786F] bg-[#131715] px-3.5 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4] disabled:opacity-50"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Trash2 className="w-3.5 h-3.5 text-[#CBD3C9]" aria-hidden="true" />
+                          <span>Clear Demo Data</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#9AA49C]">
+                          Keeps real entries
+                        </span>
+                      </button>
+                    )}
+
+                    {demoNotice && (
+                      <p
+                        role="status"
+                        data-testid="vault-demo-notice"
+                        className="rounded-lg border border-[#35423A] bg-[#131715] px-3 py-2 text-[11px] leading-snug text-[#CBD3C9]"
+                      >
+                        {demoNotice}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 4. Preview Forced Install Gate */}
+                  <div className="pt-3 border-t border-[#26302A]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onPreviewInstallGate();
+                      }}
+                      data-testid="preview-install-gate-btn"
+                      className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[#35423A] bg-[#131715] px-3.5 text-xs font-medium text-[#EFECE4] hover:border-[#EFECE4]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Smartphone className="w-3.5 h-3.5 text-[#CBD3C9]" aria-hidden="true" />
+                        <span>Preview Forced Install Gate</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#9AA49C]">Standalone Lock</span>
+                    </button>
+                  </div>
+
+                  {/* 5. Lock & Hide Dev Tools */}
+                  <div className="pt-3 border-t border-[#26302A]">
+                    <button
+                      type="button"
+                      onClick={handleLockDevTools}
+                      data-testid="lock-dev-tools-btn"
+                      className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#5B6860] bg-[#131715] px-3.5 text-xs font-semibold text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4] transition-colors"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Lock &amp; Hide Dev Tools</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          )}
+
+          {/* Minimalist Version Footer (7 taps within 3 seconds unlocks Developer Vault) */}
+          <footer className="pt-2 pb-1 flex flex-col items-center justify-center">
+            <button
+              type="button"
+              onClick={handleVersionTap}
+              data-testid="settings-version-footer"
+              className="min-h-[44px] px-4 font-mono text-[11px] tracking-wide text-[#7E8A80] hover:text-[#A8B0A6] select-none transition-colors"
+            >
+              Terracast v1.0.0
+            </button>
+          </footer>
         </div>
+
+        {/* Subtle Developer Unlock Toast */}
+        {devToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="dev-unlock-toast"
+            className="pointer-events-none absolute inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 flex justify-center"
+          >
+            <span className="rounded-xl border-2 border-[#EFECE4] bg-[#131715] px-4 py-2 font-mono text-xs font-semibold text-[#EFECE4] shadow-lg">
+              {devToast}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -66,6 +66,7 @@ const WORKBENCH_TABS: ReadonlyArray<{ id: LabWorkspaceTab; label: string }> = [
 
 interface LabTabProps {
   todayKey: string;
+  devMode: boolean;
   allLogs: DailyLog[];
   allJournals: JournalEntry[];
   habits: Habit[];
@@ -159,6 +160,7 @@ function formatPillarDelta(val: number | null): string {
 
 export function LabTab({
   todayKey,
+  devMode,
   allLogs,
   allJournals,
   habits,
@@ -221,6 +223,10 @@ export function LabTab({
     () => allLogs.filter((l) => l.isDemo === true).length,
     [allLogs]
   );
+  const demoJournalCount = useMemo(
+    () => allJournals.filter((j) => j.isDemo === true).length,
+    [allJournals]
+  );
   const demoGoalCount = useMemo(
     () => monthlyGoals.filter((g) => g.isDemo === true).length,
     [monthlyGoals]
@@ -229,7 +235,8 @@ export function LabTab({
     () => experiments.filter((e) => e.isDemo === true).length,
     [experiments]
   );
-  const hasDemoData = demoLogCount > 0 || demoGoalCount > 0 || demoExpCount > 0;
+  const hasDemoData =
+    demoLogCount > 0 || demoJournalCount > 0 || demoGoalCount > 0 || demoExpCount > 0;
 
   const weeklyBrief = useMemo(
     () => computeWeeklyBrief(logsByDate, habits, todayKey),
@@ -517,7 +524,29 @@ export function LabTab({
           </nav>
         )}
 
-        {/* Compact Utility Panel (Demo Seeder + CSV/JSON Ownership) */}
+        {/* Safety Net: if any isDemo records exist, keep Clear Demo Data reachable even when devMode is OFF */}
+        {hasDemoData && !menuOpen && (
+          <div
+            data-testid="demo-safety-banner"
+            className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#475569] bg-[#0E1014] px-3 py-2"
+          >
+            <span className="font-mono text-[11px] tabular-nums text-[#CBD5E1] truncate">
+              Demo dataset active ({demoLogCount}d)
+            </span>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={handleClearDemo}
+              data-testid="clear-demo-safety-btn"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#161920] px-2.5 text-[11px] font-semibold text-[#F1F5F9] hover:bg-[#F1F5F9] hover:text-[#0E1014] disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Clear Demo Data</span>
+            </button>
+          </div>
+        )}
+
+        {/* Compact Utility Panel (CSV/JSON Ownership + Dev-gated Demo Seeder) */}
         {menuOpen && (
           <div
             data-testid="lab-utility-panel"
@@ -533,19 +562,21 @@ export function LabTab({
             </div>
 
             <div className="grid grid-cols-1 gap-1.5">
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={handleLoadDemo}
-                data-testid="load-demo-btn"
-                className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-[#2D3340] bg-[#161920] px-3 py-2 text-left text-xs font-medium text-[#F1F5F9] hover:border-[#94A3B8] disabled:opacity-50"
-              >
-                <span className="flex items-center gap-2">
-                  <Database className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
-                  Load 45-Day Demo Data
-                </span>
-                <span className="font-mono text-[10px] text-[#94A3B8]">Non-destructive</span>
-              </button>
+              {devMode && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={handleLoadDemo}
+                  data-testid="load-demo-btn"
+                  className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-[#2D3340] bg-[#161920] px-3 py-2 text-left text-xs font-medium text-[#F1F5F9] hover:border-[#94A3B8] disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-2">
+                    <Database className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
+                    Load 45-Day Demo Data
+                  </span>
+                  <span className="font-mono text-[10px] text-[#94A3B8]">Non-destructive</span>
+                </button>
+              )}
 
               {hasDemoData && (
                 <button
@@ -565,7 +596,11 @@ export function LabTab({
                 </button>
               )}
 
-              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#252A34]">
+              <div
+                className={`grid grid-cols-2 gap-1.5 ${
+                  devMode || hasDemoData ? 'pt-1 border-t border-[#252A34]' : ''
+                }`}
+              >
                 <button
                   type="button"
                   disabled={busyAction}

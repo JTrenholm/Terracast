@@ -25,6 +25,12 @@
     height: 100%;
     overflow: hidden;
   }
+
+  button,
+  [role="button"],
+  canvas.pixel-canvas {
+    touch-action: manipulation;
+  }
 }
 
 .pixel-canvas {
@@ -32,8 +38,18 @@
   image-rendering: -webkit-crisp-edges;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  touch-action: manipulation;
 }
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Prevent iOS Safari auto-zoom when focusing inputs, textareas, or selects */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

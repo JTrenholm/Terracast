@@ -117,6 +117,33 @@ export function detectBrowserPlatform(userAgentOverride?: string): BrowserPlatfo
   return 'other';
 }
 
+/**
+ * Detects iOS in-app browsers (Instagram, Facebook, Snapchat, TikTok, etc.)
+ * and non-Safari iOS browsers/WebViews where "Add to Home Screen" is unavailable
+ * until the page is opened in Safari.
+ */
+export function isIosInAppBrowser(userAgentOverride?: string): boolean {
+  const ua = (
+    userAgentOverride ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
+  ).toLowerCase();
+  if (!ua) return false;
+
+  const isIos =
+    /iphone|ipad|ipod/.test(ua) || (ua.includes('macintosh') && ua.includes('mobile'));
+  if (!isIos) return false;
+
+  const knownInAppOrNonSafari =
+    /instagram|fban|fbav|fb_iab|fbios|messenger|snapchat|tiktok|bytedancewebview|musical_ly|line\/|micromessenger|linkedinapp|twitter|gsa\/|whatsapp|reddit|pinterest|crios|fxios|edgios|opios/.test(
+      ua
+    );
+  if (knownInAppOrNonSafari) return true;
+
+  // Generic iOS WKWebView: AppleWebKit on iOS without Safari/Version tokens (and not standalone)
+  const standalone = !userAgentOverride && isRunningStandalone();
+  const isRealSafari = ua.includes('safari') && ua.includes('version/');
+  return !standalone && !isRealSafari;
+}
+
 export function shouldEnforceInstallGate(
   standalone: boolean = isRunningStandalone(),
   devOrPreview: boolean = isDevOrPreviewFrame()

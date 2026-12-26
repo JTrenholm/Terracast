@@ -20,7 +20,7 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
     <nav
       aria-label="Primary navigation"
       data-testid="bottom-nav"
-      className={`shrink-0 z-30 w-full border-t transition-colors duration-200 pb-safe ${
+      className={`shrink-0 z-30 w-full border-t transition-colors duration-200 pb-[env(safe-area-inset-bottom)] ${
         isLab
           ? 'bg-[#0E1014] border-[#252A34]'
           : 'bg-[#131715] border-[#252E29]'
