@@ -4,6 +4,9 @@
  */
 
 let cachedRegistration: ServiceWorkerRegistration | null = null;
+let reloading = false;
+let controllerListenerAttached = false;
+let visibilityListenerAttached = false;
 
 export function getActiveSwRegistration(): ServiceWorkerRegistration | null {
   return cachedRegistration;
@@ -26,8 +29,34 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 
   try {
+    if (!controllerListenerAttached) {
+      controllerListenerAttached = true;
+      navigator.serviceWorker.addEventListener(
+        'controllerchange',
+        () => {
+          if (reloading) return;
+          reloading = true;
+          window.location.reload();
+        },
+        { once: true }
+      );
+    }
+
     const registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
     cachedRegistration = registration;
+
+    // Immediately check for a newer service worker build on launch
+    void registration.update().catch(() => undefined);
+
+    // Re-check whenever the installed PWA / tab returns to the foreground
+    if (!visibilityListenerAttached) {
+      visibilityListenerAttached = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && cachedRegistration) {
+          void cachedRegistration.update().catch(() => undefined);
+        }
+      });
+    }
 
     // Optionally register periodic background sync if supported (never throws if unavailable)
     const periodicSync = (
