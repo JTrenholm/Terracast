@@ -34,6 +34,8 @@ import type {
   CompanionSpecies,
   DailyLog,
   Habit,
+  HabitInputType,
+  HabitTargetDirection,
   JournalEntry,
   MonthlyGoal,
   Pillar,
@@ -184,6 +186,9 @@ export function OnboardingTour({
   const [habitDrafts, setHabitDrafts] = useState<OnboardingHabitDraft[]>([]);
   const [newHabitLabel, setNewHabitLabel] = useState('');
   const [newHabitPillar, setNewHabitPillar] = useState<Pillar>('physical');
+  const [newHabitInputType, setNewHabitInputType] = useState<HabitInputType>('check');
+  const [newHabitUnit, setNewHabitUnit] = useState('');
+  const [newHabitTarget, setNewHabitTarget] = useState('');
 
   // Step 4 state (Context chips & Day 1 intention)
   const [newChipInput, setNewChipInput] = useState('');
@@ -222,6 +227,10 @@ export function OnboardingTour({
         pillar: h.pillar,
         active: h.active,
         customized: replayMode ? true : !STARTER_HABIT_LABELS.has(h.label.trim()),
+        inputType: h.inputType,
+        unit: h.unit,
+        targetValue: h.targetValue,
+        targetDirection: h.targetDirection,
       }))
     );
 
@@ -373,6 +382,19 @@ export function OnboardingTour({
     e.preventDefault();
     const clean = newHabitLabel.trim();
     if (!clean) return;
+    let parsedTarget: number | string | undefined;
+    if (newHabitInputType === 'number' && newHabitTarget.trim() !== '') {
+      const n = Number(newHabitTarget);
+      if (Number.isFinite(n) && n >= 0) parsedTarget = n;
+    } else if (newHabitInputType === 'time' && newHabitTarget.trim() !== '') {
+      parsedTarget = newHabitTarget.trim();
+    }
+    const defaultDir: HabitTargetDirection | undefined =
+      parsedTarget !== undefined
+        ? newHabitInputType === 'time'
+          ? 'at_most'
+          : 'at_least'
+        : undefined;
     const created: OnboardingHabitDraft = {
       id: `habit-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       label: clean,
@@ -380,9 +402,17 @@ export function OnboardingTour({
       active: true,
       customized: true,
       isNew: true,
+      ...(newHabitInputType !== 'check' ? { inputType: newHabitInputType } : {}),
+      ...(newHabitInputType === 'number' && newHabitUnit.trim()
+        ? { unit: newHabitUnit.trim() }
+        : {}),
+      ...(parsedTarget !== undefined ? { targetValue: parsedTarget, targetDirection: defaultDir } : {}),
     };
     setHabitDrafts((prev) => [...prev, created]);
     setNewHabitLabel('');
+    setNewHabitInputType('check');
+    setNewHabitUnit('');
+    setNewHabitTarget('');
   };
 
   // Step 4 helpers
@@ -453,13 +483,29 @@ export function OnboardingTour({
         const existingCreatedMap = new Map(habits.map((h) => [h.id, h.createdAt]));
         const nextHabits: Habit[] = habitDrafts
           .filter((d) => d.label.trim().length > 0)
-          .map((d, idx) => ({
-            id: d.id,
-            label: d.label.trim(),
-            pillar: d.pillar,
-            active: d.active,
-            createdAt: existingCreatedMap.get(d.id) ?? now + idx,
-          }));
+          .map((d, idx) => {
+            const type = d.inputType && d.inputType !== 'check' ? d.inputType : undefined;
+            const unit = type === 'number' && d.unit?.trim() ? d.unit.trim() : undefined;
+            const targetValue =
+              type && d.targetValue !== undefined && d.targetValue !== ''
+                ? d.targetValue
+                : undefined;
+            const targetDirection =
+              type && targetValue !== undefined
+                ? d.targetDirection ?? (type === 'time' ? 'at_most' : 'at_least')
+                : undefined;
+            return {
+              id: d.id,
+              label: d.label.trim(),
+              pillar: d.pillar,
+              active: d.active,
+              createdAt: existingCreatedMap.get(d.id) ?? now + idx,
+              ...(type ? { inputType: type } : {}),
+              ...(unit ? { unit } : {}),
+              ...(targetValue !== undefined ? { targetValue } : {}),
+              ...(targetDirection ? { targetDirection } : {}),
+            };
+          });
         await onSavePersonalizedHabits(nextHabits);
         setStepIdx(3);
         return;
@@ -880,65 +926,154 @@ export function OnboardingTour({
                     </div>
 
                     <div className="space-y-2">
-                      {group.map((draft) => (
-                        <div
-                          key={draft.id}
-                          className={`flex items-center gap-2 rounded-2xl p-2 transition-colors ${
-                            draft.active ? 'bg-[#1E2421]' : 'bg-[#131715] opacity-55'
-                          }`}
-                        >
-                          <input
-                            type="text"
-                            value={draft.label}
-                            onChange={(e) =>
-                              updateHabitDraft(draft.id, {
-                                label: e.target.value,
-                                customized: true,
-                                active: true,
-                              })
-                            }
-                            aria-label={`${info.label} habit title`}
-                            maxLength={60}
-                            className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-transparent px-2.5 text-base sm:text-sm text-[#EFECE4] placeholder:text-neutral-500 focus:bg-[#161B18] focus:outline-none"
-                          />
-
-                          {!draft.customized && draft.active && (
-                            <button
-                              type="button"
-                              onClick={() => updateHabitDraft(draft.id, { customized: true })}
-                              className="min-h-[34px] px-2.5 rounded-full bg-white/[0.08] text-xs font-medium text-[#EFECE4] hover:bg-[#EFECE4] hover:text-[#111412] transition-colors whitespace-nowrap shrink-0 touch-manipulation"
-                            >
-                              Keep
-                            </button>
-                          )}
-
-                          {draft.customized && draft.active && (
-                            <span
-                              aria-label="Personalized"
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFECE4] text-[#111412]"
-                            >
-                              <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
-                            </span>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateHabitDraft(draft.id, { active: !draft.active })
-                            }
-                            aria-label={
-                              draft.active ? `Hide ${draft.label}` : `Restore ${draft.label}`
-                            }
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.08] hover:text-[#EFECE4] touch-manipulation"
+                      {group.map((draft) => {
+                        const draftType: HabitInputType = draft.inputType ?? 'check';
+                        return (
+                          <div
+                            key={draft.id}
+                            className={`rounded-2xl p-2 space-y-2 transition-colors ${
+                              draft.active ? 'bg-[#1E2421]' : 'bg-[#131715] opacity-55'
+                            }`}
                           >
-                            {draft.active ? (
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
-                            ) : (
-                              <Plus className="w-4 h-4" aria-hidden="true" />
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={draft.label}
+                                onChange={(e) =>
+                                  updateHabitDraft(draft.id, {
+                                    label: e.target.value,
+                                    customized: true,
+                                    active: true,
+                                  })
+                                }
+                                aria-label={`${info.label} habit title`}
+                                maxLength={60}
+                                className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-transparent px-2.5 text-base sm:text-sm text-[#EFECE4] placeholder:text-neutral-500 focus:bg-[#161B18] focus:outline-none"
+                              />
+
+                              {!draft.customized && draft.active && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateHabitDraft(draft.id, { customized: true })}
+                                  className="min-h-[34px] px-2.5 rounded-full bg-white/[0.08] text-xs font-medium text-[#EFECE4] hover:bg-[#EFECE4] hover:text-[#111412] transition-colors whitespace-nowrap shrink-0 touch-manipulation"
+                                >
+                                  Keep
+                                </button>
+                              )}
+
+                              {draft.customized && draft.active && (
+                                <span
+                                  aria-label="Personalized"
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFECE4] text-[#111412]"
+                                >
+                                  <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
+                                </span>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateHabitDraft(draft.id, { active: !draft.active })
+                                }
+                                aria-label={
+                                  draft.active ? `Hide ${draft.label}` : `Restore ${draft.label}`
+                                }
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.08] hover:text-[#EFECE4] touch-manipulation"
+                              >
+                                {draft.active ? (
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                ) : (
+                                  <Plus className="w-4 h-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+
+                            {draft.active && (
+                              <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-0.5">
+                                {(['check', 'number', 'time'] as const).map((t) => {
+                                  const selected = draftType === t;
+                                  const label = t === 'check' ? 'Yes/No' : t === 'number' ? 'Number' : 'Time';
+                                  return (
+                                    <button
+                                      key={t}
+                                      type="button"
+                                      onClick={() =>
+                                        updateHabitDraft(draft.id, {
+                                          inputType: t === 'check' ? undefined : t,
+                                          unit: t === 'number' ? draft.unit : undefined,
+                                          targetValue: undefined,
+                                          targetDirection: t === 'time' ? 'at_most' : 'at_least',
+                                          customized: true,
+                                        })
+                                      }
+                                      className={`min-h-[26px] rounded-full px-2.5 font-mono text-[10.5px] font-semibold transition-colors touch-manipulation ${
+                                        selected
+                                          ? 'bg-[#EFECE4] text-[#111412]'
+                                          : 'bg-[#161B18] text-neutral-400 hover:text-[#EFECE4]'
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+
+                                {draftType === 'number' && (
+                                  <>
+                                    <input
+                                      type="text"
+                                      value={draft.unit ?? ''}
+                                      onChange={(e) =>
+                                        updateHabitDraft(draft.id, {
+                                          unit: e.target.value,
+                                          customized: true,
+                                        })
+                                      }
+                                      placeholder="unit"
+                                      maxLength={10}
+                                      aria-label={`${draft.label} unit`}
+                                      className="w-20 min-h-[30px] rounded-lg bg-[#161B18] px-2 font-mono text-base sm:text-xs text-[#EFECE4] placeholder:text-neutral-500 focus:outline-none"
+                                    />
+                                    <input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="0.5"
+                                      min={0}
+                                      value={draft.targetValue ?? ''}
+                                      onChange={(e) => {
+                                        const v = e.target.value.trim();
+                                        updateHabitDraft(draft.id, {
+                                          targetValue: v === '' ? undefined : Number(v),
+                                          targetDirection: draft.targetDirection ?? 'at_least',
+                                          customized: true,
+                                        });
+                                      }}
+                                      placeholder="target"
+                                      aria-label={`${draft.label} target`}
+                                      className="w-20 min-h-[30px] rounded-lg bg-[#161B18] px-2 font-mono text-base sm:text-xs text-[#EFECE4] placeholder:text-neutral-500 focus:outline-none"
+                                    />
+                                  </>
+                                )}
+
+                                {draftType === 'time' && (
+                                  <input
+                                    type="time"
+                                    value={typeof draft.targetValue === 'string' ? draft.targetValue : ''}
+                                    onChange={(e) =>
+                                      updateHabitDraft(draft.id, {
+                                        targetValue: e.target.value || undefined,
+                                        targetDirection: draft.targetDirection ?? 'at_most',
+                                        customized: true,
+                                      })
+                                    }
+                                    aria-label={`${draft.label} target time`}
+                                    className="min-h-[30px] rounded-lg bg-[#161B18] px-2 font-mono text-base sm:text-xs text-[#EFECE4] focus:outline-none"
+                                  />
+                                )}
+                              </div>
                             )}
-                          </button>
-                        </div>
-                      ))}
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                 );
@@ -950,14 +1085,20 @@ export function OnboardingTour({
                 className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-4 space-y-3"
               >
                 <span className="block text-xs font-semibold text-neutral-300">
-                  Add a Custom Habit
+                  Add a Custom Habit or Tracker
                 </span>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newHabitLabel}
                     onChange={(e) => setNewHabitLabel(e.target.value)}
-                    placeholder="e.g., 20-min outdoor walk"
+                    placeholder={
+                      newHabitInputType === 'number'
+                        ? 'e.g., Sleep Hours'
+                        : newHabitInputType === 'time'
+                          ? 'e.g., Wake Time'
+                          : 'e.g., 20-min outdoor walk'
+                    }
                     maxLength={60}
                     className="flex-1 min-h-[44px] rounded-2xl border border-transparent bg-[#1E2421] px-3.5 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
                   />
@@ -987,6 +1128,61 @@ export function OnboardingTour({
                     );
                   })}
                 </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {(['check', 'number', 'time'] as const).map((t) => {
+                    const selected = newHabitInputType === t;
+                    const label = t === 'check' ? 'Yes / No' : t === 'number' ? 'Number' : 'Time';
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setNewHabitInputType(t);
+                          setNewHabitTarget('');
+                          if (t !== 'number') setNewHabitUnit('');
+                        }}
+                        className={`min-h-[32px] rounded-full px-3 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
+                          selected
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {newHabitInputType === 'number' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newHabitUnit}
+                      onChange={(e) => setNewHabitUnit(e.target.value)}
+                      placeholder="Unit (e.g., hrs)"
+                      maxLength={12}
+                      className="min-h-[40px] rounded-xl bg-[#1E2421] px-3 text-base sm:text-xs text-[#EFECE4] placeholder:text-neutral-500 focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.5"
+                      min={0}
+                      value={newHabitTarget}
+                      onChange={(e) => setNewHabitTarget(e.target.value)}
+                      placeholder="Target (optional)"
+                      className="min-h-[40px] rounded-xl bg-[#1E2421] px-3 font-mono text-base sm:text-xs text-[#EFECE4] placeholder:text-neutral-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+                {newHabitInputType === 'time' && (
+                  <input
+                    type="time"
+                    value={newHabitTarget}
+                    onChange={(e) => setNewHabitTarget(e.target.value)}
+                    aria-label="Custom time habit target"
+                    className="min-h-[40px] rounded-xl bg-[#1E2421] px-3 font-mono text-base sm:text-xs text-[#EFECE4] focus:outline-none"
+                  />
+                )}
               </form>
             </div>
           )}

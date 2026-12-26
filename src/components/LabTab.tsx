@@ -6,7 +6,6 @@ import {
   Database,
   Download,
   FileSpreadsheet,
-  Settings,
   Trash2,
   Upload,
   X,
@@ -442,63 +441,80 @@ export function LabTab({
         data-testid="import-json-input"
       />
 
-      {/* Top Control Header */}
+      {/* Top Control Header — Iceberg Overview | Deep Dive */}
       <section
-        aria-label="Data Lab controls"
+        aria-label="Insights controls"
         data-tour="lab-header"
         className="rounded-2xl border border-white/[0.07] bg-[#141820] p-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-[#F1F5F9] whitespace-nowrap">
-                Data Lab
-              </h1>
-              <span
-                data-testid="lab-status-text"
-                className={`font-mono text-[11px] tabular-nums whitespace-nowrap ${
-                  labActive ? 'text-[#F1F5F9] font-semibold' : 'text-[#94A3B8]'
-                }`}
-              >
-                · {labActive ? 'Active' : 'Standby'}
-              </span>
-            </div>
+            <h1 className="text-base font-semibold tracking-tight text-[#F1F5F9] whitespace-nowrap">
+              Insights
+            </h1>
             <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[#94A3B8]">
               {totalLoggedDays}d logged · {totalJournalEntries} journals
               {hasDemoData ? ` · ${demoLogCount}d demo` : ''}
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Clean Overview | Deep Dive Segmented Pill */}
+          <div
+            role="group"
+            aria-label="Insights depth mode"
+            data-testid="lab-activate-toggle"
+            className="inline-flex items-center rounded-full bg-[#0E1014] border border-white/[0.08] p-0.5 shrink-0"
+          >
             <button
               type="button"
-              onClick={toggleLabActive}
-              data-testid="lab-activate-toggle"
-              aria-pressed={labActive}
-              className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                labActive
-                  ? 'border-[#F1F5F9] bg-[#F1F5F9] text-[#0E1014]'
-                  : 'border-[#333B4A] bg-[#0E1014] text-[#E2E8F0] hover:border-[#94A3B8]'
+              aria-pressed={!labActive}
+              onClick={() => {
+                if (labActive) toggleLabActive();
+              }}
+              className={`min-h-[30px] rounded-full px-3 text-xs font-medium transition-colors whitespace-nowrap touch-manipulation ${
+                !labActive
+                  ? 'bg-[#F1F5F9] text-[#0E1014] font-semibold'
+                  : 'text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
-              {labActive ? 'Active Mode' : 'Activate Data Lab'}
+              Overview
             </button>
-
             <button
               type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-expanded={menuOpen}
-              aria-label="Data Lab utilities"
-              data-testid="lab-utility-menu-btn"
-              className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border transition-colors shrink-0 ${
-                menuOpen
-                  ? 'border-[#F1F5F9] bg-[#F1F5F9] text-[#0E1014]'
-                  : 'border-[#333B4A] bg-[#0E1014] text-[#CBD5E1] hover:border-[#94A3B8] hover:text-[#F1F5F9]'
+              aria-pressed={labActive}
+              onClick={() => {
+                if (!labActive) toggleLabActive();
+              }}
+              className={`min-h-[30px] rounded-full px-3 text-xs font-medium transition-colors whitespace-nowrap touch-manipulation ${
+                labActive
+                  ? 'bg-[#F1F5F9] text-[#0E1014] font-semibold'
+                  : 'text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
-              <Settings className="w-4 h-4" aria-hidden="true" />
+              Deep Dive
             </button>
           </div>
+        </div>
+
+        {/* Clean Export / Backup utility pill row (no duplicate gear icon) */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span data-testid="lab-status-text" className="text-[11px] text-slate-400">
+            {labActive ? 'Explorer, Slicer & Trials unlocked' : 'Plain-English summary & patterns'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-expanded={menuOpen}
+            data-testid="lab-utility-menu-btn"
+            className={`inline-flex items-center gap-1.5 min-h-[30px] rounded-full px-3 font-mono text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 touch-manipulation ${
+              menuOpen
+                ? 'bg-[#F1F5F9] text-[#0E1014]'
+                : 'bg-[#0E1014] text-slate-300 border border-white/[0.08] hover:border-slate-400 hover:text-[#F1F5F9]'
+            }`}
+          >
+            <Download className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>Export / Backup</span>
+          </button>
         </div>
 
         {/* Compact 4-pill Workbench Switcher revealed when Data Lab Active is ON */}
@@ -868,27 +884,29 @@ export function LabTab({
         </section>
       )}
 
-      {/* Section 1 — Weekly Run & One-Lever Brief */}
+      {/* Section 1 — This Week */}
       <section
-        aria-label="Weekly Run and One-Lever Brief"
+        aria-label="This Week summary"
         data-testid="weekly-brief-section"
         className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.07]">
           <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
-            Weekly Run &amp; One-Lever Brief
+            This Week
           </h2>
           <span className="font-mono text-[11px] tabular-nums text-slate-400">
             {weeklyBrief.loggedDays7d}/7d · {weeklyBrief.unstickWins7d} unstick
           </span>
         </div>
 
-        {/* Clean 3-column tabular P / M / S summary */}
+        {/* Clean 3-column tabular P / M / S summary (High/Quiet badges guarded until >= 3 logged days) */}
         <div className="grid grid-cols-3 divide-x divide-white/[0.07]">
           {(['physical', 'mental', 'spiritual'] as const).map((pillar) => {
             const val = weeklyBrief.means7d[pillar];
-            const isStrongest = weeklyBrief.strongestPillar === pillar && val !== null;
+            const showExtremes = weeklyBrief.loggedDays7d >= 3;
+            const isStrongest = showExtremes && weeklyBrief.strongestPillar === pillar && val !== null;
             const isQuietest =
+              showExtremes &&
               weeklyBrief.quietestPillar === pillar &&
               weeklyBrief.strongestPillar !== pillar &&
               val !== null;
@@ -975,15 +993,15 @@ export function LabTab({
         habits={habits}
       />
 
-      {/* Section 2 — Habit Impact Dumbbell Plot (Replaces Plain Bars) */}
+      {/* Section 2 — What's Moving the Needle (Habit Impact + Discovered Thresholds) */}
       <section
-        aria-label="Habit Impact Dumbbell Plot"
+        aria-label="What is moving the needle"
         data-testid="habit-roi-section"
         className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
         <div className="px-4 py-3.5 border-b border-white/[0.07] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-[#F1F5F9]">Habit Impact · Dumbbell Plot</h2>
+            <h2 className="text-xs font-semibold text-[#F1F5F9]">What&apos;s Moving the Needle</h2>
             <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
               Skip ○ → Done ●
             </span>
@@ -1015,6 +1033,43 @@ export function LabTab({
             })}
           </div>
         </div>
+
+        {/* Discovered Automatic Number & Time Thresholds */}
+        {actionPlaybook.trackerThresholds.length > 0 && (
+          <div
+            data-testid="discovered-thresholds-strip"
+            className="border-b border-white/[0.07] bg-[#11151D] px-4 py-3 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                Discovered Tipping Points
+              </span>
+              <span className="font-mono text-[10px] text-slate-500">Auto-threshold</span>
+            </div>
+            <ul className="space-y-1.5">
+              {actionPlaybook.trackerThresholds.map((th) => (
+                <li
+                  key={`${th.trackerId}-${th.targetMetric}-${th.lagDays}`}
+                  className="rounded-xl bg-[#0C0E12] px-3 py-2.5 flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs font-medium leading-snug text-[#F1F5F9]">
+                      {th.summary}
+                    </p>
+                    <p className="font-mono text-[10.5px] tabular-nums text-slate-400">
+                      {th.betterSide === 'above'
+                        ? `≥ ${th.thresholdLabel}: ${th.aboveMean.toFixed(1)} vs < ${th.thresholdLabel}: ${th.belowMean.toFixed(1)}`
+                        : `< ${th.thresholdLabel}: ${th.belowMean.toFixed(1)} vs ≥ ${th.thresholdLabel}: ${th.aboveMean.toFixed(1)}`}
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[#F8FAFC] whitespace-nowrap shrink-0">
+                    ▲ +{th.delta.toFixed(1)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {habitRoi.ready.length > 0 ? (
           <HabitDumbbellPlot records={habitRoi.ready} />

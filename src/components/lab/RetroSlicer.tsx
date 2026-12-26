@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
+  extractTrackerNumericSeries,
+  findOptimalThreshold,
+  quantiles,
   runRetrospectiveSlice,
   type QuantileSummary,
   type RetroLagDays,
@@ -7,8 +10,10 @@ import {
   type RetroSliceType,
   type SignalTier,
   type SliceDayPoint,
+  type TargetMetric,
 } from '../../engine/analytics';
 import { formatSignalLabel, type TextMiningResult } from '../../engine/textMiner';
+import { formatMinutesToHHMM } from '../../engine/vitality';
 import type { DailyLog, Habit, JournalEntry } from '../../types/models';
 import { compareDateKeys, formatTimelineDate } from '../../utils/dates';
 
@@ -309,6 +314,7 @@ export function RetroSlicer({
 
   const [sliceType, setSliceType] = useState<RetroSliceType>('habit');
   const [habitId, setHabitId] = useState<string>(() => activeHabits[0]?.id ?? '');
+  const [customCutoffByHabit, setCustomCutoffByHabit] = useState<Record<string, string>>({});
   const [signalToken, setSignalToken] = useState<string>(() => signalOptions[0]?.token ?? 'not_sleep');
   const [keyword, setKeyword] = useState<string>('sleep');
   const [splitDate, setSplitDate] = useState<string>('');
@@ -318,6 +324,42 @@ export function RetroSlicer({
 
   const effectiveHabitId =
     activeHabits.some((h) => h.id === habitId) ? habitId : activeHabits[0]?.id ?? '';
+  const selectedHabit = activeHabits.find((h) => h.id === effectiveHabitId) ?? null;
+  const isTypedTracker =
+    selectedHabit !== null &&
+    (selectedHabit.inputType === 'number' || selectedHabit.inputType === 'time');
+
+  const autoTrackerCutoff = useMemo(() => {
+    if (!selectedHabit || !isTypedTracker) return null;
+    const metric: TargetMetric =
+      outcome === 'physical' || outcome === 'mental' || outcome === 'spiritual' || outcome === 'overall'
+        ? outcome
+        : 'overall';
+    const lag01: 0 | 1 = lagDays === 0 ? 0 : 1;
+    const discovered = findOptimalThreshold(allLogs, selectedHabit, metric, lag01);
+    if (discovered) {
+      return { value: String(discovered.thresholdRaw), source: 'auto' as const };
+    }
+    if (selectedHabit.targetValue !== undefined && selectedHabit.targetValue !== '') {
+      return { value: String(selectedHabit.targetValue), source: 'target' as const };
+    }
+    const { points } = extractTrackerNumericSeries(allLogs, selectedHabit);
+    const q = quantiles(points.map((p) => p.x));
+    if (!q) return null;
+    return {
+      value:
+        selectedHabit.inputType === 'time'
+          ? formatMinutesToHHMM(q.median)
+          : String(q.median),
+      source: 'median' as const,
+    };
+  }, [allLogs, selectedHabit, isTypedTracker, outcome, lagDays]);
+
+  const effectiveCutoffStr =
+    isTypedTracker && selectedHabit
+      ? customCutoffByHabit[selectedHabit.id] ?? autoTrackerCutoff?.value ?? ''
+      : '';
+
   const effectiveSignalToken =
     signalOptions.some((s) => s.token === signalToken)
       ? signalToken
@@ -329,6 +371,7 @@ export function RetroSlicer({
       runRetrospectiveSlice(allLogs, allJournals, habits, {
         sliceType,
         habitId: effectiveHabitId,
+        trackerCutoff: isTypedTracker && effectiveCutoffStr ? effectiveCutoffStr : undefined,
         signalToken: effectiveSignalToken,
         keyword,
         splitDate: effectiveSplitDate,
@@ -341,6 +384,8 @@ export function RetroSlicer({
       habits,
       sliceType,
       effectiveHabitId,
+      isTypedTracker,
+      effectiveCutoffStr,
       effectiveSignalToken,
       keyword,
       effectiveSplitDate,
@@ -388,21 +433,63 @@ export function RetroSlicer({
 
         {/* Contextual Slice Parameter */}
         {sliceType === 'habit' && (
-          <label className="block space-y-1">
-            <span className="block font-mono text-[10px] text-[#94A3B8]">Habit</span>
-            <select
-              value={effectiveHabitId}
-              onChange={(e) => setHabitId(e.target.value)}
-              data-testid="slice-habit-select"
-              className="w-full min-h-[36px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-xs text-[#F1F5F9]"
-            >
-              {activeHabits.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="space-y-2.5">
+            <label className="block space-y-1">
+              <span className="block font-mono text-[10px] text-[#94A3B8]">Habit or Tracker</span>
+              <select
+                value={effectiveHabitId}
+                onChange={(e) => setHabitId(e.target.value)}
+                data-testid="slice-habit-select"
+                className="w-full min-h-[38px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-base sm:text-xs text-[#F1F5F9]"
+              >
+                {activeHabits.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label}
+                    {h.inputType === 'number'
+                      ? h.unit
+                        ? ` (${h.unit})`
+                        : ' (Number)'
+                      : h.inputType === 'time'
+                        ? ' (Time)'
+                        : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {isTypedTracker && selectedHabit && (
+              <label className="block space-y-1">
+                <span className="flex items-center justify-between font-mono text-[10px] text-[#94A3B8]">
+                  <span>
+                    Cutoff ({selectedHabit.inputType === 'time' ? 'Before vs At/After' : 'Below vs ≥'})
+                  </span>
+                  {autoTrackerCutoff && !customCutoffByHabit[selectedHabit.id] && (
+                    <span className="text-[#CBD5E1]">
+                      {autoTrackerCutoff.source === 'auto'
+                        ? 'Auto-discovered'
+                        : autoTrackerCutoff.source === 'target'
+                          ? 'Target'
+                          : 'Median'}
+                    </span>
+                  )}
+                </span>
+                <input
+                  type={selectedHabit.inputType === 'time' ? 'time' : 'number'}
+                  inputMode={selectedHabit.inputType === 'number' ? 'decimal' : undefined}
+                  step={selectedHabit.inputType === 'number' ? '0.5' : undefined}
+                  value={effectiveCutoffStr}
+                  onChange={(e) =>
+                    setCustomCutoffByHabit((prev) => ({
+                      ...prev,
+                      [selectedHabit.id]: e.target.value,
+                    }))
+                  }
+                  data-testid="slice-tracker-cutoff-input"
+                  className="w-full min-h-[38px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 font-mono text-base sm:text-xs text-[#F1F5F9]"
+                />
+              </label>
+            )}
+          </div>
         )}
 
         {sliceType === 'tag_or_signal' && (
@@ -412,7 +499,7 @@ export function RetroSlicer({
               value={effectiveSignalToken}
               onChange={(e) => setSignalToken(e.target.value)}
               data-testid="slice-signal-select"
-              className="w-full min-h-[36px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-xs text-[#F1F5F9]"
+              className="w-full min-h-[38px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-base sm:text-xs text-[#F1F5F9]"
             >
               {signalOptions.map((opt) => (
                 <option key={opt.token} value={opt.token}>
@@ -434,7 +521,7 @@ export function RetroSlicer({
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="e.g. walk, deep work, brain fog"
               data-testid="slice-keyword-input"
-              className="w-full min-h-[36px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
+              className="w-full min-h-[38px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2.5 text-base sm:text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
             />
           </label>
         )}

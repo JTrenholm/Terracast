@@ -20,6 +20,7 @@ import { addCalendarDays } from '../utils/dates';
 import {
   computeHabitROI,
   computeWithinDayShiftInsights,
+  findOptimalThreshold,
   getWithinDayShift,
   pearsonCorrelation,
   welchTStatAndConfidence,
@@ -29,6 +30,7 @@ import { generateDemoDataset } from './seeder';
 import { extractTokensFromText } from './textMiner';
 import {
   applySlotScoreToDailyLog,
+  applyTrackerValueToDailyLog,
   CITY_TIERS,
   computeCityGrowth,
   computeDecayAndRestoration,
@@ -36,6 +38,7 @@ import {
   deriveDailyPillarScores,
   deriveSeason,
   deriveWeatherState,
+  doesTrackerMeetTarget,
   EVERGREEN_BASE_POINTS,
   EVERGREEN_STEP_POINTS,
   PRISTINE_DECAY_STATE,
@@ -626,6 +629,124 @@ export function runSelfDiagnostics(): DiagnosticsReport {
       name: 'AM/PM Dual Check-Ins & Shift Math',
       passed: false,
       summary: err instanceof Error ? err.message : 'Unexpected AM/PM shift diagnostics error',
+    });
+  }
+
+  // 12. Typed Number/Time Trackers, Legacy Compatibility & Automatic Threshold Discovery
+  try {
+    const legacyBoolHabit: Habit = {
+      id: 'h-legacy-bool',
+      label: 'Legacy Walk',
+      pillar: 'physical',
+      active: true,
+      createdAt: 1,
+    };
+    const sleepNumTracker: Habit = {
+      id: 'h-sleep-hrs',
+      label: 'Sleep Hours',
+      pillar: 'physical',
+      active: true,
+      createdAt: 2,
+      inputType: 'number',
+      unit: 'hrs',
+      targetValue: 7.5,
+      targetDirection: 'at_least',
+    };
+    const wakeTimeTracker: Habit = {
+      id: 'h-wake-time',
+      label: 'Wake Time',
+      pillar: 'mental',
+      active: true,
+      createdAt: 3,
+      inputType: 'time',
+      targetValue: '09:30',
+      targetDirection: 'at_most',
+    };
+
+    // 12a. Target sync & legacy compatibility
+    let syncLog = makeLog('2026-05-01', { completedHabitIds: ['h-legacy-bool'] });
+    syncLog = applyTrackerValueToDailyLog(syncLog, sleepNumTracker, 8);
+    syncLog = applyTrackerValueToDailyLog(syncLog, wakeTimeTracker, '08:45');
+    const metBoth =
+      syncLog.completedHabitIds.includes('h-legacy-bool') &&
+      syncLog.completedHabitIds.includes('h-sleep-hrs') &&
+      syncLog.completedHabitIds.includes('h-wake-time') &&
+      syncLog.trackerValues?.['h-sleep-hrs'] === 8 &&
+      syncLog.trackerValues?.['h-wake-time'] === '08:45';
+    syncLog = applyTrackerValueToDailyLog(syncLog, sleepNumTracker, 6);
+    const unmetCleared =
+      !syncLog.completedHabitIds.includes('h-sleep-hrs') &&
+      doesTrackerMeetTarget(legacyBoolHabit, 1) === true;
+
+    // 12b. Synthetic threshold discovery (Numeric >= 7.5 hrs -> +1.6 Physical; Wake Time < 09:30 -> +1.5 Mental)
+    const syntheticLogs: DailyLog[] = [];
+    const sleepVals = [6, 6.5, 6, 7, 6.5, 7, 7.5, 8, 8, 8.5, 7.5, 8.5, 9, 8];
+    const wakeVals = [
+      '10:30',
+      '10:00',
+      '09:45',
+      '10:15',
+      '09:30',
+      '10:45',
+      '08:00',
+      '08:30',
+      '08:15',
+      '07:45',
+      '08:45',
+      '09:00',
+      '07:30',
+      '08:20',
+    ];
+    for (let i = 0; i < sleepVals.length; i += 1) {
+      const date = addCalendarDays('2026-05-01', i);
+      const phys = sleepVals[i] >= 7.5 ? (i % 2 === 0 ? 5 : 4) : i % 2 === 0 ? 3 : 2;
+      const ment = wakeVals[i] < '09:30' ? (i % 2 === 0 ? 5 : 4) : i % 2 === 0 ? 3 : 2;
+      syntheticLogs.push(
+        makeLog(date, {
+          physical: phys,
+          mental: ment,
+          spiritual: 3,
+          trackerValues: {
+            'h-sleep-hrs': sleepVals[i],
+            'h-wake-time': wakeVals[i],
+          },
+        })
+      );
+    }
+
+    const numThreshold = findOptimalThreshold(syntheticLogs, sleepNumTracker, 'physical', 0);
+    const timeThreshold = findOptimalThreshold(syntheticLogs, wakeTimeTracker, 'mental', 0);
+    const legacyNull = findOptimalThreshold(syntheticLogs, legacyBoolHabit, 'physical', 0);
+
+    const numOk =
+      numThreshold !== null &&
+      numThreshold.thresholdRaw === 7.5 &&
+      numThreshold.betterSide === 'above' &&
+      Number.isFinite(numThreshold.delta) &&
+      numThreshold.delta >= 1.2;
+
+    const timeOk =
+      timeThreshold !== null &&
+      timeThreshold.thresholdRaw === '09:30' &&
+      timeThreshold.betterSide === 'below' &&
+      Number.isFinite(timeThreshold.delta) &&
+      timeThreshold.delta >= 1.2;
+
+    const ok = metBoth && unmetCleared && numOk && timeOk && legacyNull === null;
+    checks.push({
+      id: 'typed-trackers-thresholds',
+      name: 'Typed Trackers & Threshold Discovery',
+      passed: ok,
+      summary: ok
+        ? `Target auto-sync exact; discovered Sleep ≥ ${numThreshold.thresholdLabel} (+${numThreshold.delta.toFixed(1)}) & Wake < ${timeThreshold.thresholdLabel} (+${timeThreshold.delta.toFixed(1)}, 0 NaN).`
+        : `Failed: sync=${metBoth && unmetCleared}, num=${numOk}(${numThreshold?.thresholdRaw}), time=${timeOk}(${timeThreshold?.thresholdRaw})`,
+    });
+  } catch (err) {
+    checks.push({
+      id: 'typed-trackers-thresholds',
+      name: 'Typed Trackers & Threshold Discovery',
+      passed: false,
+      summary: err instanceof Error ? err.message : 'Unexpected threshold diagnostics error',
     });
   }
 

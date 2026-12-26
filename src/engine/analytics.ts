@@ -13,7 +13,12 @@ import {
   normalizeContextTagToken,
   type TextSignal,
 } from './textMiner';
-import { isValidPillarScore } from './vitality';
+import {
+  formatMinutesToHHMM,
+  formatMinutesToTime12,
+  isValidPillarScore,
+  parseTimeToMinutes,
+} from './vitality';
 
 export type TargetMetric = Pillar | 'overall';
 
@@ -1225,6 +1230,7 @@ export type RetroLagDays = 0 | 1 | 3;
 export interface RetroSliceConfig {
   sliceType: RetroSliceType;
   habitId?: string;
+  trackerCutoff?: number | string; // Optional numeric or "HH:MM" cutoff for Number/Time trackers
   signalToken?: string;
   keyword?: string;
   splitDate?: string; // Optional YYYY-MM-DD for period split; defaults to chronological midpoint
@@ -1762,13 +1768,76 @@ export function runRetrospectiveSlice(
   const logsByDate = new Map<string, DailyLog>(sortedLogs.map((l) => [l.date, l]));
   const journalsByDate = new Map<string, JournalEntry>(journals.map((j) => [j.date, j]));
 
+  const selectedHabit =
+    config.sliceType === 'habit' && config.habitId
+      ? habits.find((item) => item.id === config.habitId) ?? null
+      : null;
+
+  const isTypedTrackerHabit =
+    selectedHabit !== null &&
+    (selectedHabit.inputType === 'number' || selectedHabit.inputType === 'time');
+
+  // Resolve numeric/time cutoff and late-night wrap for typed trackers
+  let typedCutoffNum: number | null = null;
+  let typedLateNightWrap = false;
+  let typedValuesByDate: Map<string, number> | null = null;
+
+  if (isTypedTrackerHabit && selectedHabit) {
+    const extracted = extractTrackerNumericSeries(sortedLogs, selectedHabit);
+    if (extracted.points.length >= 2) {
+      typedLateNightWrap = extracted.hasLateNightWrap;
+      typedValuesByDate = new Map(extracted.points.map((p) => [p.log.date, p.x]));
+      const rawCutoff =
+        config.trackerCutoff !== undefined && config.trackerCutoff !== ''
+          ? config.trackerCutoff
+          : selectedHabit.targetValue;
+
+      if (selectedHabit.inputType === 'number') {
+        const parsed =
+          rawCutoff !== undefined && rawCutoff !== '' && Number.isFinite(Number(rawCutoff))
+            ? Number(rawCutoff)
+            : null;
+        if (parsed !== null) {
+          typedCutoffNum = parsed;
+        } else {
+          const q = quantiles(extracted.points.map((p) => p.x));
+          typedCutoffNum = q ? q.median : null;
+        }
+      } else {
+        const parsedMins =
+          typeof rawCutoff === 'string' ? parseTimeToMinutes(rawCutoff) : null;
+        if (parsedMins !== null) {
+          typedCutoffNum =
+            typedLateNightWrap && parsedMins < 4 * 60 ? parsedMins + 1440 : parsedMins;
+        } else {
+          const q = quantiles(extracted.points.map((p) => p.x));
+          typedCutoffNum = q ? q.median : null;
+        }
+      }
+    }
+  }
+
   let groupALabel = 'Group A';
   let groupBLabel = 'Group B';
 
   if (config.sliceType === 'habit') {
-    const h = habits.find((item) => item.id === config.habitId);
-    groupALabel = h ? `${h.label} · Done` : 'Habit Done';
-    groupBLabel = h ? `${h.label} · Skipped` : 'Habit Skipped';
+    if (isTypedTrackerHabit && selectedHabit && typedCutoffNum !== null) {
+      const cutoffStr =
+        selectedHabit.inputType === 'time'
+          ? formatMinutesToTime12(typedCutoffNum)
+          : `${finiteRound(typedCutoffNum, 2)}${selectedHabit.unit ? ` ${selectedHabit.unit}` : ''}`;
+      groupALabel =
+        selectedHabit.inputType === 'time'
+          ? `${selectedHabit.label} · At/After ${cutoffStr}`
+          : `${selectedHabit.label} · ≥ ${cutoffStr}`;
+      groupBLabel =
+        selectedHabit.inputType === 'time'
+          ? `${selectedHabit.label} · Before ${cutoffStr}`
+          : `${selectedHabit.label} · < ${cutoffStr}`;
+    } else {
+      groupALabel = selectedHabit ? `${selectedHabit.label} · Done` : 'Habit Done';
+      groupBLabel = selectedHabit ? `${selectedHabit.label} · Skipped` : 'Habit Skipped';
+    }
   } else if (config.sliceType === 'tag_or_signal') {
     const lbl = config.signalToken ? formatSignalLabel(config.signalToken) : 'Signal';
     groupALabel = `${lbl} · Present`;
@@ -1854,7 +1923,13 @@ export function runRetrospectiveSlice(
 
     if (config.sliceType === 'habit') {
       if (!config.habitId) continue;
-      inGroupA = log.completedHabitIds.includes(config.habitId);
+      if (isTypedTrackerHabit && typedCutoffNum !== null && typedValuesByDate) {
+        const val = typedValuesByDate.get(log.date);
+        if (val === undefined) continue;
+        inGroupA = val >= typedCutoffNum;
+      } else {
+        inGroupA = log.completedHabitIds.includes(config.habitId);
+      }
     } else if (config.sliceType === 'tag_or_signal') {
       if (!config.signalToken) continue;
       const { tokens } = extractTokensFromText(journalText);
@@ -1914,4 +1989,261 @@ export function runRetrospectiveSlice(
     pointsB,
   };
 }
+
+// ---------------------------------------------------------------------------
+// V1.1.0 AUTOMATIC THRESHOLD DISCOVERY FOR NUMBER & TIME TRACKERS
+// ---------------------------------------------------------------------------
+
+export interface OptimalThresholdResult {
+  trackerId: string;
+  trackerLabel: string;
+  trackerPillar: Pillar;
+  inputType: 'number' | 'time';
+  unit?: string;
+  targetMetric: TargetMetric;
+  lagDays: 0 | 1;
+  thresholdNumeric: number;
+  thresholdRaw: number | string;
+  thresholdLabel: string;
+  betterSide: 'above' | 'below';
+  /** Signed difference: mean(above) - mean(below) */
+  signedDelta: number;
+  /** Positive magnitude of the discovered lift */
+  delta: number;
+  aboveMean: number;
+  belowMean: number;
+  nAbove: number;
+  nBelow: number;
+  pValueApprox: number;
+  cohensD: number;
+  signalTier: SignalTier;
+  summary: string;
+}
+
+/**
+ * Extracts finite numeric values from a Number or Time tracker across logs.
+ * Automatically wraps post-midnight times (< 04:00 AM) by +1440 minutes whenever
+ * observed entries also include evening values (>= 18:00), keeping late-night trackers ordered.
+ */
+export function extractTrackerNumericSeries(
+  logs: readonly DailyLog[],
+  tracker: Pick<Habit, 'id' | 'inputType'>
+): {
+  points: Array<{ log: DailyLog; x: number }>;
+  hasLateNightWrap: boolean;
+} {
+  const inputType = tracker.inputType ?? 'check';
+  if (inputType !== 'number' && inputType !== 'time') {
+    return { points: [], hasLateNightWrap: false };
+  }
+
+  if (inputType === 'number') {
+    const points: Array<{ log: DailyLog; x: number }> = [];
+    for (const log of logs) {
+      const raw = log.trackerValues?.[tracker.id];
+      if (raw === undefined || raw === null || raw === '') continue;
+      const val = typeof raw === 'number' ? raw : Number(raw);
+      if (Number.isFinite(val)) {
+        points.push({ log, x: val });
+      }
+    }
+    return { points, hasLateNightWrap: false };
+  }
+
+  const rawTimePoints: Array<{ log: DailyLog; mins: number }> = [];
+  let hasEvening = false;
+  let hasEarlyMorning = false;
+
+  for (const log of logs) {
+    const raw = log.trackerValues?.[tracker.id];
+    const mins = parseTimeToMinutes(raw);
+    if (mins === null) continue;
+    if (mins >= 18 * 60) hasEvening = true;
+    if (mins < 4 * 60) hasEarlyMorning = true;
+    rawTimePoints.push({ log, mins });
+  }
+
+  const hasLateNightWrap = hasEvening && hasEarlyMorning;
+  const points = rawTimePoints.map(({ log, mins }) => ({
+    log,
+    x: hasLateNightWrap && mins < 4 * 60 ? mins + 1440 : mins,
+  }));
+
+  return { points, hasLateNightWrap };
+}
+
+/**
+ * Evaluates candidate split thresholds for a Number or Time tracker against a vitality pillar
+ * (same-day lagDays=0 or next-day lagDays=1), keeping only splits where both sides have n >= 4
+ * and returning the strongest statistically valid threshold lift (zero NaN).
+ */
+export function findOptimalThreshold(
+  logs: readonly DailyLog[],
+  tracker: Habit,
+  pillar: TargetMetric,
+  lagDays: 0 | 1 = 0
+): OptimalThresholdResult | null {
+  const inputType = tracker.inputType ?? 'check';
+  if (inputType !== 'number' && inputType !== 'time') return null;
+
+  const sortedLogs = [...logs].sort((a, b) => compareDateKeys(a.date, b.date));
+  const logsByDate = new Map<string, DailyLog>(sortedLogs.map((l) => [l.date, l]));
+  const { points } = extractTrackerNumericSeries(sortedLogs, tracker);
+
+  const pairs: Array<{ x: number; y: number }> = [];
+  for (const pt of points) {
+    const targetLog =
+      lagDays === 0 ? pt.log : logsByDate.get(addCalendarDays(pt.log.date, 1));
+    if (!targetLog) continue;
+    const y = getLogMetricScore(targetLog, pillar);
+    if (y !== null && Number.isFinite(y)) {
+      pairs.push({ x: pt.x, y });
+    }
+  }
+
+  if (pairs.length < 8) return null;
+
+  const uniqueXs = Array.from(new Set(pairs.map((p) => p.x))).sort((a, b) => a - b);
+  if (uniqueXs.length < 2) return null;
+
+  let best: {
+    threshold: number;
+    stat: WelchTwoSampleResult;
+    rankScore: number;
+  } | null = null;
+
+  for (let i = 1; i < uniqueXs.length; i += 1) {
+    const split = uniqueXs[i];
+    const belowYs: number[] = [];
+    const aboveYs: number[] = [];
+    for (const pair of pairs) {
+      if (pair.x < split) belowYs.push(pair.y);
+      else aboveYs.push(pair.y);
+    }
+
+    if (belowYs.length < 4 || aboveYs.length < 4) continue;
+
+    const stat = welchTwoSampleTest(aboveYs, belowYs);
+    if (stat.status !== 'ok') continue;
+    if (!Number.isFinite(stat.delta) || Math.abs(stat.delta) < 0.35) continue;
+
+    const tierWeight =
+      stat.signalTier === 'clear_signal'
+        ? 1.3
+        : stat.signalTier === 'early_pattern'
+          ? 1.0
+          : 0.55;
+    const balanceWeight = Math.min(1.15, 0.85 + Math.min(stat.nA, stat.nB) / 20);
+    const rankScore = Math.abs(stat.delta) * tierWeight * balanceWeight;
+
+    if (!best || rankScore > best.rankScore) {
+      best = { threshold: split, stat, rankScore };
+    }
+  }
+
+  if (!best) return null;
+
+  const { threshold, stat } = best;
+  const betterSide: 'above' | 'below' = stat.delta >= 0 ? 'above' : 'below';
+  const absDelta = finiteRound(Math.abs(stat.delta), 2);
+  const unitClean = tracker.unit?.trim() || undefined;
+  const thresholdRaw: number | string =
+    inputType === 'time' ? formatMinutesToHHMM(threshold) : finiteRound(threshold, 2);
+  const thresholdLabel =
+    inputType === 'time'
+      ? formatMinutesToTime12(threshold)
+      : `${finiteRound(threshold, 2)}${unitClean ? ` ${unitClean}` : ''}`;
+
+  const metricName =
+    pillar === 'overall' ? 'Overall vitality' : pillar.charAt(0).toUpperCase() + pillar.slice(1);
+  const lagPrefix = lagDays === 1 ? 'next-day ' : '';
+  const tierLabel =
+    stat.signalTier === 'clear_signal'
+      ? 'Clear Signal'
+      : stat.signalTier === 'early_pattern'
+        ? 'Early Pattern'
+        : 'Mild Trend';
+
+  let conditionPhrase: string;
+  if (inputType === 'time') {
+    conditionPhrase =
+      betterSide === 'below'
+        ? `${tracker.label} before ${thresholdLabel}`
+        : `${tracker.label} at/after ${thresholdLabel}`;
+  } else {
+    conditionPhrase =
+      betterSide === 'above'
+        ? `${tracker.label} ≥ ${thresholdLabel}`
+        : `${tracker.label} < ${thresholdLabel}`;
+  }
+
+  const nBetter = betterSide === 'above' ? stat.nA : stat.nB;
+  const nOther = betterSide === 'above' ? stat.nB : stat.nA;
+
+  const summary = `${conditionPhrase} averages +${absDelta.toFixed(1)} higher ${lagPrefix}${metricName} (n=${nBetter} vs ${nOther} · ${tierLabel})`;
+
+  return {
+    trackerId: tracker.id,
+    trackerLabel: tracker.label,
+    trackerPillar: tracker.pillar,
+    inputType,
+    ...(unitClean ? { unit: unitClean } : {}),
+    targetMetric: pillar,
+    lagDays,
+    thresholdNumeric: threshold,
+    thresholdRaw,
+    thresholdLabel,
+    betterSide,
+    signedDelta: finiteRound(stat.delta, 2),
+    delta: absDelta,
+    aboveMean: finiteRound(stat.meanA, 2),
+    belowMean: finiteRound(stat.meanB, 2),
+    nAbove: stat.nA,
+    nBelow: stat.nB,
+    pValueApprox: stat.pValueApprox,
+    cohensD: stat.cohensD,
+    signalTier: stat.signalTier,
+    summary,
+  };
+}
+
+/**
+ * Scans all active Number and Time trackers for statistically valid optimal thresholds
+ * across same-day and next-day vitality outcomes, returning the strongest finding per tracker.
+ */
+export function computeAllTrackerThresholds(
+  logs: readonly DailyLog[],
+  habits: readonly Habit[]
+): OptimalThresholdResult[] {
+  const typedHabits = habits.filter(
+    (h) => h.active && (h.inputType === 'number' || h.inputType === 'time')
+  );
+  if (typedHabits.length === 0) return [];
+
+  const metrics: readonly TargetMetric[] = ['physical', 'mental', 'spiritual', 'overall'];
+  const results: OptimalThresholdResult[] = [];
+
+  for (const tracker of typedHabits) {
+    let bestForTracker: { res: OptimalThresholdResult; score: number } | null = null;
+    for (const metric of metrics) {
+      for (const lagDays of [0, 1] as const) {
+        const res = findOptimalThreshold(logs, tracker, metric, lagDays);
+        if (!res || res.signalTier === 'noise_or_flat') continue;
+        const tierMult = res.signalTier === 'clear_signal' ? 1.35 : 1.0;
+        const nativeBoost =
+          metric === tracker.pillar ? 1.12 : metric === 'overall' ? 1.06 : 1.0;
+        const score = res.delta * tierMult * nativeBoost;
+        if (!bestForTracker || score > bestForTracker.score) {
+          bestForTracker = { res, score };
+        }
+      }
+    }
+    if (bestForTracker) {
+      results.push(bestForTracker.res);
+    }
+  }
+
+  return results.sort((a, b) => b.delta - a.delta);
+}
+
 

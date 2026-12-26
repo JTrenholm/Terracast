@@ -7,6 +7,7 @@ import {
   parseLocalDateKey,
 } from '../utils/dates';
 import {
+  computeAllTrackerThresholds,
   computeFullHabitROIMatrix,
   computeNextDayLagSignals,
   computeWithinDayShiftInsights,
@@ -15,6 +16,7 @@ import {
   welchTwoSampleTest,
   type HabitLagFinding,
   type HabitROIRecord,
+  type OptimalThresholdResult,
   type PillarLagFinding,
   type SignalTier,
   type TargetMetric,
@@ -26,6 +28,7 @@ import { hasAnyPillarLogged, isValidPillarScore } from './vitality';
 export type PlaybookCategory =
   | 'Lag Risk'
   | 'High-ROI Lever'
+  | 'Threshold'
   | 'Weekly Dip'
   | 'Synergy'
   | 'Journal Drainer'
@@ -138,6 +141,7 @@ export interface ActionPlaybookResult {
   liveForecast: LiveForecastAlert | null;
   dayOfWeekRhythm: DayOfWeekRhythmResult;
   synergies: HabitSynergyFinding[];
+  trackerThresholds: OptimalThresholdResult[];
   cards: PlaybookActionCard[];
 }
 
@@ -582,6 +586,7 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
       liveForecast: null,
       dayOfWeekRhythm,
       synergies: [],
+      trackerThresholds: [],
       cards: [],
     };
   }
@@ -589,6 +594,7 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
   const lagSignals = computeNextDayLagSignals(logsByDate, habits);
   const liveForecast = computeLiveForecast(logsByDate, habits, todayKey, lagSignals);
   const synergies = computeHabitSynergies(allLogs, habits);
+  const trackerThresholds = computeAllTrackerThresholds(allLogs, habits);
   const mined = input.minedSignals ?? mineJournalAndContextSignals(allLogs, journalsByDate);
   const roiMatrix = computeFullHabitROIMatrix(allLogs, habits);
   const withinDayShifts: WithinDayShiftInsights = computeWithinDayShiftInsights(
@@ -933,6 +939,54 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
     }
   }
 
+  // 7. Automatic Threshold Discovery Candidates (for Number & Time trackers)
+  const topThreshold = trackerThresholds[0];
+  if (topThreshold) {
+    const targetPillar: Pillar =
+      topThreshold.targetMetric === 'overall'
+        ? topThreshold.trackerPillar
+        : topThreshold.targetMetric;
+    const sleepRelated = isSleepOrPhoneRelated(topThreshold.trackerLabel);
+    const dirLabel =
+      topThreshold.inputType === 'time'
+        ? topThreshold.betterSide === 'below'
+          ? `before ${topThreshold.thresholdLabel}`
+          : `at/after ${topThreshold.thresholdLabel}`
+        : topThreshold.betterSide === 'above'
+          ? `at least ${topThreshold.thresholdLabel}`
+          : `under ${topThreshold.thresholdLabel}`;
+
+    candidates.push({
+      id: `playbook-threshold-${topThreshold.trackerId}`,
+      category: 'Threshold',
+      confidence: formatConfidence(topThreshold.signalTier),
+      sampleLabel: `n=${topThreshold.nAbove} vs ${topThreshold.nBelow}`,
+      headline: topThreshold.summary,
+      nextMove: `Aim to keep ${topThreshold.trackerLabel} ${dirLabel} for two weeks to verify this tipping point.`,
+      leverageScore: finiteRound(
+        topThreshold.delta * tierMultiplier(topThreshold.signalTier) * 1.18,
+        3
+      ),
+      subjectKey: `threshold:${topThreshold.trackerId}`,
+      action: sleepRelated
+        ? {
+            type: 'open_sleep_settings',
+            label: 'Tune Wind-Down Cutoff',
+          }
+        : {
+            type: 'launch_trial',
+            label: 'Test Cutoff Trial',
+            prefill: {
+              title: `${topThreshold.trackerLabel} ${topThreshold.thresholdLabel}`,
+              hypothesis: `Keeping ${topThreshold.trackerLabel} ${dirLabel} lifts ${pillarDisplayName(topThreshold.targetMetric)} by ~+${topThreshold.delta.toFixed(1)} pts.`,
+              targetPillar,
+              durationDays: 14,
+              template: 'ab_switchback',
+            },
+          },
+    });
+  }
+
   // Sort by practical leverage descending, deduplicate by subjectKey, and take up to 4 cards
   candidates.sort((a, b) => b.leverageScore - a.leverageScore);
 
@@ -966,6 +1020,7 @@ export function buildActionPlaybook(input: BuildActionPlaybookInput): ActionPlay
     liveForecast,
     dayOfWeekRhythm,
     synergies,
+    trackerThresholds,
     cards: deduped,
   };
 }

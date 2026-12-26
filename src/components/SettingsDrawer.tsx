@@ -1411,7 +1411,7 @@ export function SettingsDrawer({
               data-testid="settings-version-footer"
               className="min-h-[44px] px-4 font-mono text-[11px] tracking-wide text-[#7E8A80] hover:text-[#A8B0A6] select-none transition-colors"
             >
-              Terracast v1.0.5
+              Terracast v1.1.0
             </button>
           </footer>
         </div>

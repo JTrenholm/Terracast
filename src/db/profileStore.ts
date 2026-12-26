@@ -2,6 +2,8 @@ import type {
   CompanionBondTierInfo,
   CompanionProfile,
   CompanionSpecies,
+  HabitInputType,
+  HabitTargetDirection,
   Pillar,
 } from '../types/models';
 
@@ -304,6 +306,10 @@ export interface OnboardingHabitDraft {
   active: boolean;
   customized: boolean;
   isNew?: boolean;
+  inputType?: HabitInputType;
+  unit?: string;
+  targetValue?: number | string;
+  targetDirection?: HabitTargetDirection;
 }
 
 export function validateHabitsPersonalization(drafts: OnboardingHabitDraft[]): {

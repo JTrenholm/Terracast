@@ -123,7 +123,16 @@ export function buildTidyCsv(
       log && Number.isFinite(log.unstickWins) ? Math.max(0, Math.floor(log.unstickWins)) : 0;
 
     const completedSet = new Set(log?.completedHabitIds ?? []);
-    const habitValues = habitCols.map(({ habit }) => (completedSet.has(habit.id) ? 1 : 0));
+    const habitValues = habitCols.map(({ habit }) => {
+      const inputType = habit.inputType ?? 'check';
+      if (inputType === 'number' || inputType === 'time') {
+        const raw = log?.trackerValues?.[habit.id];
+        if (raw === undefined || raw === null || raw === '') return '';
+        if (typeof raw === 'number') return Number.isFinite(raw) ? raw : '';
+        return raw;
+      }
+      return completedSet.has(habit.id) ? 1 : 0;
+    });
 
     const contextTags = (log?.contextTags ?? []).join('; ');
     const wordCount = countJournalWords(journal);

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import {
   buildCorrelationMatrix,
   computeHabitROI,
+  extractTrackerNumericSeries,
   getLogMetricScore,
   mean,
   ordinaryLeastSquares,
@@ -18,7 +19,7 @@ import {
   type TextMiningResult,
   type TextSignal,
 } from '../../engine/textMiner';
-import { isValidPillarScore } from '../../engine/vitality';
+import { formatMinutesToTime12, isValidPillarScore } from '../../engine/vitality';
 import type { DailyLog, Habit, JournalEntry, Pillar } from '../../types/models';
 import {
   addCalendarDays,
@@ -160,7 +161,7 @@ export function VisualExplorer({
   const [selectedCell, setSelectedCell] = useState<CorrelationMatrixCell | null>(null);
 
   // Chart C state
-  const [xVar, setXVar] = useState<RegressionVarId>('habits');
+  const [xVar, setXVar] = useState<string>('habits');
   const [yVar, setYVar] = useState<RegressionVarId>('overall');
   const [selectedDotDate, setSelectedDotDate] = useState<string | null>(null);
 
@@ -171,6 +172,31 @@ export function VisualExplorer({
   const [explorerRoiTarget, setExplorerRoiTarget] = useState<TargetMetric | 'native'>('native');
 
   const activeHabits = useMemo(() => habits.filter((h) => h.active), [habits]);
+  const activeTypedTrackers = useMemo(
+    () => activeHabits.filter((h) => h.inputType === 'number' || h.inputType === 'time'),
+    [activeHabits]
+  );
+
+  const xAxisOptions = useMemo(() => {
+    const trackerOpts = activeTypedTrackers.map((h) => ({
+      id: `tracker:${h.id}`,
+      label:
+        h.inputType === 'time'
+          ? `${h.label} (Time)`
+          : h.unit
+            ? `${h.label} (${h.unit})`
+            : `${h.label} (Number)`,
+      short: h.label,
+    }));
+    return [...REGRESSION_VARS, ...trackerOpts];
+  }, [activeTypedTrackers]);
+
+  const effectiveXVar = xAxisOptions.some((o) => o.id === xVar) ? xVar : 'habits';
+  const selectedXTracker = useMemo(() => {
+    if (!effectiveXVar.startsWith('tracker:')) return null;
+    const tid = effectiveXVar.slice('tracker:'.length);
+    return activeTypedTrackers.find((h) => h.id === tid) ?? null;
+  }, [effectiveXVar, activeTypedTrackers]);
 
   const dayOfWeekRhythm = useMemo(() => computeDayOfWeekRhythm(allLogs), [allLogs]);
 
@@ -410,16 +436,34 @@ export function VisualExplorer({
   // -------------------------------------------------------------------------
   const scatterData = useMemo(() => {
     const pts: RegressionPoint[] = [];
-    for (const log of allLogs) {
-      const xv = getVarValue(log, xVar, logsByDate, journalsByDate);
-      const yv = getVarValue(log, yVar, logsByDate, journalsByDate);
-      if (xv !== null && yv !== null) {
-        pts.push({ x: xv, y: yv, date: log.date });
+    if (selectedXTracker) {
+      const { points } = extractTrackerNumericSeries(allLogs, selectedXTracker);
+      for (const pt of points) {
+        const yv = getVarValue(pt.log, yVar, logsByDate, journalsByDate);
+        if (yv !== null) {
+          pts.push({ x: pt.x, y: yv, date: pt.log.date });
+        }
+      }
+    } else {
+      for (const log of allLogs) {
+        const xv = getVarValue(log, effectiveXVar as RegressionVarId, logsByDate, journalsByDate);
+        const yv = getVarValue(log, yVar, logsByDate, journalsByDate);
+        if (xv !== null && yv !== null) {
+          pts.push({ x: xv, y: yv, date: log.date });
+        }
       }
     }
     const ols = ordinaryLeastSquares(pts);
     return { pts, ols };
-  }, [allLogs, xVar, yVar, logsByDate, journalsByDate]);
+  }, [allLogs, effectiveXVar, selectedXTracker, yVar, logsByDate, journalsByDate]);
+
+  const formatScatterXVal = (v: number): string => {
+    if (selectedXTracker?.inputType === 'time') {
+      return formatMinutesToTime12(v);
+    }
+    const base = v.toFixed(v % 1 === 0 ? 0 : 1);
+    return selectedXTracker?.unit ? `${base} ${selectedXTracker.unit}` : base;
+  };
 
   const selectedScatterPoint = useMemo(() => {
     if (!selectedDotDate) return null;
@@ -1133,15 +1177,15 @@ export function VisualExplorer({
             <label className="space-y-1">
               <span className="block font-mono text-[10px] text-[#94A3B8]">X Axis</span>
               <select
-                value={xVar}
+                value={effectiveXVar}
                 onChange={(e) => {
-                  setXVar(e.target.value as RegressionVarId);
+                  setXVar(e.target.value);
                   setSelectedDotDate(null);
                 }}
                 data-testid="scatter-x-select"
-                className="w-full min-h-[34px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2 text-xs text-[#F1F5F9]"
+                className="w-full min-h-[36px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2 text-base sm:text-xs text-[#F1F5F9]"
               >
-                {REGRESSION_VARS.map((v) => (
+                {xAxisOptions.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
                   </option>
@@ -1158,7 +1202,7 @@ export function VisualExplorer({
                   setSelectedDotDate(null);
                 }}
                 data-testid="scatter-y-select"
-                className="w-full min-h-[34px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2 text-xs text-[#F1F5F9]"
+                className="w-full min-h-[36px] rounded-md border border-[#2D3340] bg-[#0E1014] px-2 text-base sm:text-xs text-[#F1F5F9]"
               >
                 {REGRESSION_VARS.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -1313,7 +1357,7 @@ export function VisualExplorer({
                   fontSize="9"
                   fontFamily="ui-monospace, SFMono-Regular, monospace"
                 >
-                  {minXRaw.toFixed(minXRaw % 1 === 0 ? 0 : 1)}
+                  {formatScatterXVal(minXRaw)}
                 </text>
                 <text
                   x={padL + innerW}
@@ -1323,7 +1367,7 @@ export function VisualExplorer({
                   fontSize="9"
                   fontFamily="ui-monospace, SFMono-Regular, monospace"
                 >
-                  {maxXRaw.toFixed(maxXRaw % 1 === 0 ? 0 : 1)}
+                  {formatScatterXVal(maxXRaw)}
                 </text>
               </svg>
             );
@@ -1355,7 +1399,7 @@ export function VisualExplorer({
           <div className="border-t border-[#252A34] bg-[#0E1014] px-4 py-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-[#CBD5E1]">
             <span>{formatTimelineDate(selectedScatterPoint.date, todayKey)}</span>
             <span>
-              X={selectedScatterPoint.x.toFixed(selectedScatterPoint.x % 1 === 0 ? 0 : 2)} · Y=
+              X={formatScatterXVal(selectedScatterPoint.x)} · Y=
               {selectedScatterPoint.y.toFixed(selectedScatterPoint.y % 1 === 0 ? 0 : 2)}
             </span>
           </div>

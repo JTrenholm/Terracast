@@ -539,7 +539,7 @@ function drawCompanion(
     }
   } else if (c.species === 'owl') {
     const flying = Math.hypot(c.targetX - c.x, c.targetY - c.y) > 4 && !isCurled && c.state !== 'waiting_path';
-    if (c.state === 'ruins_nap') {
+    if (c.state === 'ruins_nap' || c.state === 'hearth_comfort') {
       pose = 'nap';
     } else if (flying || isHopping || (isExcited && tick % 6 < 3)) {
       const fIdx = Math.floor(c.animPhase * 1.4) % 4;
@@ -550,7 +550,7 @@ function drawCompanion(
     }
   } else {
     // Moss Sprout
-    if (c.state === 'ruins_nap') {
+    if (c.state === 'ruins_nap' || c.state === 'hearth_comfort') {
       pose = 'nap';
     } else if (isHopping || (isExcited && tick % 6 < 3)) {
       pose = 'hop';
@@ -613,7 +613,7 @@ function drawTerrariumScene(
   const isRadiant = weather.atmosphereMode === 'radiant';
   const isThriving = weather.campVitalityMode === 'thriving';
   const isResting = weather.campVitalityMode === 'resting';
-  const campfireLit = sim.isCampfireLit(weather, decay);
+  const campfireLit = sim.isCampfireLit(weather, decay) || (isToughDay && !isRuins);
   const daylight = evolution.daylightPhase;
   const hearthActive = blend.hearthGlow > 0.35 && !isRuins;
   const windowsLit = (!isWeathered || isRestoring) && blend.hearthGlow > 0.28;

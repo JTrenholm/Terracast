@@ -141,6 +141,127 @@ export function applySlotScoreToDailyLog(
 }
 
 /**
+ * Parses a local "HH:MM" (24h) string into minutes since midnight (0..1439).
+ */
+export function parseTimeToMinutes(raw: string | number | null | undefined): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return hh * 60 + mm;
+}
+
+/**
+ * Formats minutes since midnight (supports wrapped values >= 1440) as "HH:MM".
+ */
+export function formatMinutesToHHMM(mins: number): string {
+  if (!Number.isFinite(mins)) return '00:00';
+  const normalized = ((Math.round(mins) % 1440) + 1440) % 1440;
+  const hh = Math.floor(normalized / 60);
+  const mm = normalized % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Formats minutes since midnight (supports wrapped values >= 1440) as "9:30 AM" / "10:15 PM".
+ */
+export function formatMinutesToTime12(mins: number): string {
+  if (!Number.isFinite(mins)) return '';
+  const normalized = ((Math.round(mins) % 1440) + 1440) % 1440;
+  const hh24 = Math.floor(normalized / 60);
+  const mm = normalized % 60;
+  const suffix = hh24 >= 12 ? 'PM' : 'AM';
+  const hh12 = hh24 % 12 === 0 ? 12 : hh24 % 12;
+  return `${hh12}:${String(mm).padStart(2, '0')} ${suffix}`;
+}
+
+/**
+ * Evaluates whether a logged numeric or time tracker value satisfies the habit's target
+ * (or counts as completed when any valid value is logged and no target is configured).
+ */
+export function doesTrackerMeetTarget(
+  habit: Pick<Habit, 'inputType' | 'targetValue' | 'targetDirection'>,
+  rawValue: number | string | null | undefined
+): boolean {
+  const inputType = habit.inputType ?? 'check';
+  if (rawValue === null || rawValue === undefined || rawValue === '') return false;
+
+  if (inputType === 'number') {
+    const val = typeof rawValue === 'number' ? rawValue : Number(rawValue);
+    if (!Number.isFinite(val)) return false;
+    const hasTarget =
+      habit.targetValue !== undefined &&
+      habit.targetValue !== null &&
+      habit.targetValue !== '' &&
+      Number.isFinite(Number(habit.targetValue));
+    if (!hasTarget) return val > 0;
+    const target = Number(habit.targetValue);
+    const direction = habit.targetDirection ?? 'at_least';
+    return direction === 'at_most' ? val <= target : val >= target;
+  }
+
+  if (inputType === 'time') {
+    const mins = parseTimeToMinutes(rawValue);
+    if (mins === null) return false;
+    const targetMins =
+      typeof habit.targetValue === 'string' ? parseTimeToMinutes(habit.targetValue) : null;
+    if (targetMins === null) return true;
+    const direction = habit.targetDirection ?? 'at_most';
+    // Handle late-night wrap (e.g. bedtime target 23:00 vs logged 00:30)
+    const adjustForNight = (m: number): number =>
+      targetMins >= 18 * 60 && m < 4 * 60 ? m + 1440 : m;
+    const cmpVal = adjustForNight(mins);
+    const cmpTarget = targetMins;
+    return direction === 'at_least' ? cmpVal >= cmpTarget : cmpVal <= cmpTarget;
+  }
+
+  return Boolean(rawValue);
+}
+
+/**
+ * Pure helper that updates `log.trackerValues[habit.id]` and keeps `log.completedHabitIds`
+ * automatically synced based on `doesTrackerMeetTarget`.
+ */
+export function applyTrackerValueToDailyLog(
+  log: DailyLog,
+  habit: Habit,
+  value: number | string | null,
+  nowMs = Date.now()
+): DailyLog {
+  const nextTrackerValues: Record<string, number | string> = {
+    ...(log.trackerValues ?? {}),
+  };
+
+  if (value === null || value === '' || (typeof value === 'number' && !Number.isFinite(value))) {
+    delete nextTrackerValues[habit.id];
+  } else {
+    nextTrackerValues[habit.id] = value;
+  }
+
+  const meetsTarget = doesTrackerMeetTarget(habit, nextTrackerValues[habit.id]);
+  const exists = log.completedHabitIds.includes(habit.id);
+  let nextCompleted = log.completedHabitIds;
+  if (meetsTarget && !exists) {
+    nextCompleted = [...log.completedHabitIds, habit.id];
+  } else if (!meetsTarget && exists) {
+    nextCompleted = log.completedHabitIds.filter((id) => id !== habit.id);
+  }
+
+  const hasAnyTrackerValues = Object.keys(nextTrackerValues).length > 0;
+  return {
+    ...log,
+    completedHabitIds: nextCompleted,
+    ...(hasAnyTrackerValues ? { trackerValues: nextTrackerValues } : { trackerValues: undefined }),
+    updatedAt: nowMs,
+  };
+}
+
+/**
  * Returns true if the user logged at least one AM pillar today, OR logged a legacy
  * pre-v1.0.4 single-entry score (no explicit AM/PM slot yet).
  */

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Check, Eye, FlaskConical, LifeBuoy, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Eye, FlaskConical, LifeBuoy, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { KeepsakeRecord } from '../db/keepsakes';
 import { formatBlockLabel } from '../engine/experiments';
 import {
+  formatMinutesToTime12,
   hasAnyPillarLogged,
   hasSlotAnyPillarLogged,
   isValidPillarScore,
+  parseTimeToMinutes,
 } from '../engine/vitality';
 import type {
   CheckInPulseSignal,
@@ -15,6 +17,7 @@ import type {
   DailyLog,
   Experiment,
   Habit,
+  HabitTrackerConfig,
   Pillar,
   RollingVitality,
   SandboxDecayPreset,
@@ -48,8 +51,10 @@ interface TodayTabProps {
   activeExperiment: Experiment | null;
   onSetPillarScore: (pillar: Pillar, score: number | null, slot: CheckInSlot) => Promise<void>;
   onToggleHabit: (habitId: string) => Promise<void>;
-  onAddHabit: (label: string, pillar: Pillar) => Promise<void>;
+  onSetTrackerValue: (habitId: string, value: number | string | null) => Promise<void>;
+  onAddHabit: (label: string, pillar: Pillar, config?: HabitTrackerConfig) => Promise<void>;
   onRenameHabit: (id: string, label: string) => Promise<void>;
+  onUpdateHabit: (habit: Habit) => Promise<void>;
   onToggleArchiveHabit: (id: string, active: boolean) => Promise<void>;
   onToggleExperimentAdherence: (experimentId: string, date: string) => Promise<void>;
   onUpdateSandbox: (next: TerrariumSandboxConfig) => void;
@@ -119,8 +124,10 @@ export function TodayTab({
   activeExperiment,
   onSetPillarScore,
   onToggleHabit,
+  onSetTrackerValue,
   onAddHabit,
   onRenameHabit,
+  onUpdateHabit,
   onToggleArchiveHabit,
   onToggleExperimentAdherence,
   onUpdateSandbox,
@@ -309,7 +316,7 @@ export function TodayTab({
       <section
         aria-label="Tri-pillar daily check-in"
         data-tour="vitality-checkin"
-        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4"
+        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 pb-6 space-y-4 overflow-visible"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -432,7 +439,7 @@ export function TodayTab({
                 {hasPair && shift !== null && (
                   <p
                     data-testid={`pillar-shift-${pillarId}`}
-                    className="font-mono text-[11px] tabular-nums text-neutral-400 flex items-center justify-between px-0.5"
+                    className="font-mono text-[11px] leading-snug tabular-nums text-neutral-400 flex items-center justify-between pt-0.5 px-0.5"
                   >
                     <span>
                       AM {amVal} → PM {pmVal}
@@ -489,6 +496,199 @@ export function TodayTab({
           <ul className="space-y-2">
             {activeHabits.map((habit) => {
               const checked = completedSet.has(habit.id);
+              const inputType = habit.inputType ?? 'check';
+              const rawVal = log.trackerValues?.[habit.id];
+
+              if (inputType === 'number') {
+                const numericVal =
+                  typeof rawVal === 'number'
+                    ? rawVal
+                    : typeof rawVal === 'string' && rawVal !== '' && Number.isFinite(Number(rawVal))
+                      ? Number(rawVal)
+                      : null;
+                const unitLabel = habit.unit?.trim() || '';
+                const usesHalfStep =
+                  /^(hr|hrs|hour|hours|h)$/i.test(unitLabel) ||
+                  (typeof habit.targetValue === 'number' && !Number.isInteger(habit.targetValue));
+                const stepSize = usesHalfStep ? 0.5 : 1;
+                const targetNum =
+                  habit.targetValue !== undefined &&
+                  habit.targetValue !== '' &&
+                  Number.isFinite(Number(habit.targetValue))
+                    ? Number(habit.targetValue)
+                    : null;
+                const dirSymbol = habit.targetDirection === 'at_most' ? '≤' : '≥';
+                const targetHint =
+                  targetNum !== null
+                    ? `${dirSymbol} ${targetNum}${unitLabel ? ` ${unitLabel}` : ''}`
+                    : unitLabel || 'Number';
+
+                const bump = (delta: number) => {
+                  const base = numericVal ?? (delta > 0 && targetNum !== null ? Math.max(0, targetNum - stepSize) : 0);
+                  const next = Math.max(0, Math.round((base + delta) * 100) / 100);
+                  void onSetTrackerValue(habit.id, next === 0 && numericVal !== null ? null : next);
+                };
+
+                return (
+                  <li
+                    key={habit.id}
+                    data-testid={`habit-number-row-${habit.id}`}
+                    className={`rounded-2xl px-3.5 py-3 transition-colors space-y-2.5 ${
+                      checked ? 'bg-[#131715]' : 'bg-[#1E2421]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          checked
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'border-[1.5px] border-white/25 bg-[#161B18]'
+                        }`}
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium leading-snug text-[#EFECE4] break-words">
+                          {habit.label}
+                        </span>
+                        <span className="block font-mono text-[11px] tabular-nums text-neutral-400">
+                          {targetHint}
+                        </span>
+                      </div>
+                      <PillarBadge pillar={habit.pillar} compact />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pl-9">
+                      <div className="inline-flex items-center rounded-xl bg-[#161B18] border border-white/[0.08] p-1 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => bump(-stepSize)}
+                          aria-label={`Decrease ${habit.label}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1E2421] text-[#EFECE4] hover:bg-[#2A332E] active:scale-95 transition-all touch-manipulation"
+                        >
+                          <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <div className="flex items-center gap-1 px-1.5">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step={stepSize}
+                            min={0}
+                            value={numericVal ?? ''}
+                            placeholder="—"
+                            aria-label={`${habit.label} value`}
+                            onChange={(e) => {
+                              const str = e.target.value.trim();
+                              if (!str) {
+                                void onSetTrackerValue(habit.id, null);
+                                return;
+                              }
+                              const parsed = Number(str);
+                              if (Number.isFinite(parsed) && parsed >= 0) {
+                                void onSetTrackerValue(habit.id, Math.round(parsed * 100) / 100);
+                              }
+                            }}
+                            className="w-16 bg-transparent text-center font-mono text-base sm:text-sm font-semibold tabular-nums text-[#EFECE4] placeholder:text-neutral-500 focus:outline-none"
+                          />
+                          {unitLabel && (
+                            <span className="font-mono text-[11px] text-neutral-400 pr-1">
+                              {unitLabel}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => bump(stepSize)}
+                          aria-label={`Increase ${habit.label}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EFECE4] text-[#111412] hover:bg-white active:scale-95 transition-all touch-manipulation"
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {numericVal !== null && (
+                        <button
+                          type="button"
+                          onClick={() => void onSetTrackerValue(habit.id, null)}
+                          aria-label={`Clear ${habit.label}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.08] hover:text-[#EFECE4] touch-manipulation"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              }
+
+              if (inputType === 'time') {
+                const timeStr = typeof rawVal === 'string' ? rawVal : '';
+                const targetMins =
+                  typeof habit.targetValue === 'string'
+                    ? parseTimeToMinutes(habit.targetValue)
+                    : null;
+                const targetLabel =
+                  targetMins !== null
+                    ? `${habit.targetDirection === 'at_least' ? 'after' : 'by'} ${formatMinutesToTime12(targetMins)}`
+                    : 'Log time';
+
+                return (
+                  <li
+                    key={habit.id}
+                    data-testid={`habit-time-row-${habit.id}`}
+                    className={`rounded-2xl px-3.5 py-3 transition-colors space-y-2.5 ${
+                      checked ? 'bg-[#131715]' : 'bg-[#1E2421]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          checked
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'border-[1.5px] border-white/25 bg-[#161B18]'
+                        }`}
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium leading-snug text-[#EFECE4] break-words">
+                          {habit.label}
+                        </span>
+                        <span className="block font-mono text-[11px] tabular-nums text-neutral-400">
+                          {targetLabel}
+                        </span>
+                      </div>
+                      <PillarBadge pillar={habit.pillar} compact />
+                    </div>
+
+                    <div className="flex items-center gap-2 pl-9">
+                      <input
+                        type="time"
+                        value={timeStr}
+                        aria-label={`${habit.label} time`}
+                        onChange={(e) => {
+                          const next = e.target.value.trim();
+                          void onSetTrackerValue(habit.id, next || null);
+                        }}
+                        className="min-h-[40px] rounded-xl border border-white/[0.08] bg-[#161B18] px-3 font-mono text-base sm:text-sm font-medium tabular-nums text-[#EFECE4] focus:border-[#EFECE4] focus:outline-none touch-manipulation"
+                      />
+                      {timeStr && (
+                        <button
+                          type="button"
+                          onClick={() => void onSetTrackerValue(habit.id, null)}
+                          aria-label={`Clear ${habit.label} time`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.08] hover:text-[#EFECE4] touch-manipulation"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              }
+
               return (
                 <li key={habit.id}>
                   <button
@@ -604,6 +804,7 @@ export function TodayTab({
         onClose={() => setDrawerOpen(false)}
         onAddHabit={onAddHabit}
         onRenameHabit={onRenameHabit}
+        onUpdateHabit={onUpdateHabit}
         onToggleArchiveHabit={onToggleArchiveHabit}
       />
     </div>

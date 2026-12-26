@@ -11,6 +11,16 @@ export interface DailyCheckInSlot {
 
 export type TabId = 'today' | 'journal' | 'compass' | 'lab';
 
+export type HabitInputType = 'check' | 'number' | 'time';
+export type HabitTargetDirection = 'at_least' | 'at_most';
+
+export interface HabitTrackerConfig {
+  inputType?: HabitInputType;
+  unit?: string;
+  targetValue?: number | string;
+  targetDirection?: HabitTargetDirection;
+}
+
 export interface DailyLog {
   date: string; // Local YYYY-MM-DD
   physical: number | null; // 1..5 or null (auto-derived from am/pm when present)
@@ -19,6 +29,7 @@ export interface DailyLog {
   am?: DailyCheckInSlot;
   pm?: DailyCheckInSlot;
   completedHabitIds: string[];
+  trackerValues?: Record<string, number | string>;
   contextTags: string[];
   unstickWins: number;
   updatedAt: number;
@@ -31,6 +42,10 @@ export interface Habit {
   pillar: Pillar;
   active: boolean;
   createdAt: number;
+  inputType?: HabitInputType;
+  unit?: string;
+  targetValue?: number | string;
+  targetDirection?: HabitTargetDirection;
 }
 
 export interface JournalEntry {

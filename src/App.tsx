@@ -61,12 +61,14 @@ import {
 import { generateDemoDataset } from './engine/seeder';
 import {
   applySlotScoreToDailyLog,
+  applyTrackerValueToDailyLog,
   computeCityGrowth,
   computeDecayAndRestoration,
   computeRollingVitality,
   computeTerrariumEvolution,
   deriveSeason,
   deriveWeatherState,
+  doesTrackerMeetTarget,
   hasAmPillarLogged,
   hasAnyPillarLogged,
   hasJournalContent,
@@ -79,6 +81,7 @@ import type {
   DailyLog,
   Experiment,
   Habit,
+  HabitTrackerConfig,
   JournalEntry,
   MonthlyGoal,
   Pillar,
@@ -547,6 +550,30 @@ export default function App() {
     [awardBondPoints, emitCheckInPulse, maybeUnlockKeepsakeForDate, selectedDate, updateCurrentLog]
   );
 
+  const handleSetTrackerValue = useCallback(
+    async (habitId: string, value: number | string | null) => {
+      const habit = habitsRef.current.find((h) => h.id === habitId);
+      if (!habit) return;
+      const priorDecay = computeDecayAndRestoration(
+        logsByDateRef.current,
+        journalsByDateRef.current,
+        selectedDate
+      );
+      const existingLog = logsByDateRef.current.get(selectedDate);
+      const wasCompleted = existingLog?.completedHabitIds.includes(habitId) ?? false;
+      const willMeetTarget = doesTrackerMeetTarget(habit, value);
+      if (willMeetTarget && !wasCompleted) {
+        emitCheckInPulse(habit.pillar);
+      }
+      await updateCurrentLog((prev) => applyTrackerValueToDailyLog(prev, habit, value));
+      if (willMeetTarget && !wasCompleted) {
+        awardBondPoints(1);
+        maybeUnlockKeepsakeForDate(selectedDate, 'habit', priorDecay);
+      }
+    },
+    [awardBondPoints, emitCheckInPulse, maybeUnlockKeepsakeForDate, selectedDate, updateCurrentLog]
+  );
+
   // Pass 6: Notification settings, deep-link routing, scheduler tick, and Wind-Down Curtain handlers
   const routeNudgeType = useCallback(
     (nudgeType: NudgeRouteType) => {
@@ -765,25 +792,48 @@ export default function App() {
     maybeUnlockKeepsakeForDate(selectedDate, 'unstick', priorDecay);
   }, [awardBondPoints, maybeUnlockKeepsakeForDate, selectedDate, updateCurrentLog]);
 
-  const handleAddHabit = useCallback(async (label: string, pillar: Pillar) => {
-    const newHabit: Habit = {
-      id: `habit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      label,
-      pillar,
-      active: true,
-      createdAt: Date.now(),
-    };
-    const nextHabits = [...habitsRef.current, newHabit];
-    habitsRef.current = nextHabits;
-    setHabits(nextHabits);
-    await saveHabit(newHabit);
-  }, []);
+  const handleAddHabit = useCallback(
+    async (label: string, pillar: Pillar, config?: HabitTrackerConfig) => {
+      const inputType = config?.inputType && config.inputType !== 'check' ? config.inputType : undefined;
+      const unit = inputType === 'number' && config?.unit?.trim() ? config.unit.trim() : undefined;
+      const targetValue =
+        inputType && config?.targetValue !== undefined && config.targetValue !== ''
+          ? config.targetValue
+          : undefined;
+      const targetDirection =
+        inputType && targetValue !== undefined ? config?.targetDirection : undefined;
+
+      const newHabit: Habit = {
+        id: `habit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        label,
+        pillar,
+        active: true,
+        createdAt: Date.now(),
+        ...(inputType ? { inputType } : {}),
+        ...(unit ? { unit } : {}),
+        ...(targetValue !== undefined ? { targetValue } : {}),
+        ...(targetDirection ? { targetDirection } : {}),
+      };
+      const nextHabits = [...habitsRef.current, newHabit];
+      habitsRef.current = nextHabits;
+      setHabits(nextHabits);
+      await saveHabit(newHabit);
+    },
+    []
+  );
 
   const handleRenameHabit = useCallback(async (id: string, label: string) => {
     const existing = habitsRef.current.find((h) => h.id === id);
     if (!existing) return;
     const updated: Habit = { ...existing, label };
     const nextHabits = habitsRef.current.map((h) => (h.id === id ? updated : h));
+    habitsRef.current = nextHabits;
+    setHabits(nextHabits);
+    await saveHabit(updated);
+  }, []);
+
+  const handleUpdateHabit = useCallback(async (updated: Habit) => {
+    const nextHabits = habitsRef.current.map((h) => (h.id === updated.id ? updated : h));
     habitsRef.current = nextHabits;
     setHabits(nextHabits);
     await saveHabit(updated);
@@ -1102,11 +1152,11 @@ export default function App() {
           <div className="flex items-center justify-between gap-1.5 h-14 px-4">
             <span
               data-testid="header-camp-name"
-              className={`text-base font-semibold tracking-tight truncate max-w-[150px] shrink-0 ${
+              className={`text-base font-semibold tracking-tight truncate max-w-[165px] shrink-0 ${
                 isLabMode ? 'text-[#F1F5F9]' : 'text-[#EFECE4]'
               }`}
             >
-              {!isLabMode && profile.campName ? profile.campName : 'Terracast'}
+              {profile.campName || 'Terracast'}
             </span>
 
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1119,7 +1169,7 @@ export default function App() {
               )}
               {activeTab === 'lab' && (
                 <span className="font-mono text-[11px] text-slate-400 whitespace-nowrap mr-1">
-                  Lab Mode
+                  Insights
                 </span>
               )}
 
@@ -1225,8 +1275,10 @@ export default function App() {
                   activeExperiment={activeExperimentForDate}
                   onSetPillarScore={handleSetPillarScore}
                   onToggleHabit={handleToggleHabit}
+                  onSetTrackerValue={handleSetTrackerValue}
                   onAddHabit={handleAddHabit}
                   onRenameHabit={handleRenameHabit}
+                  onUpdateHabit={handleUpdateHabit}
                   onToggleArchiveHabit={handleToggleArchiveHabit}
                   onToggleExperimentAdherence={handleToggleExperimentAdherence}
                   onUpdateSandbox={setSandboxConfig}

@@ -6,7 +6,15 @@ import type {
   MonthlyGoal,
   Pillar,
 } from '../types/models';
-export { applySlotScoreToDailyLog, deriveDailyPillarScores } from '../engine/vitality';
+export {
+  applySlotScoreToDailyLog,
+  applyTrackerValueToDailyLog,
+  deriveDailyPillarScores,
+  doesTrackerMeetTarget,
+  formatMinutesToHHMM,
+  formatMinutesToTime12,
+  parseTimeToMinutes,
+} from '../engine/vitality';
 
 const DB_NAME = 'terracast_db';
 const DB_VERSION = 1;

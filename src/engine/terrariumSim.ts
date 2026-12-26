@@ -1674,9 +1674,16 @@ export class TerrariumSim {
       c.targetY = getWalkSurfaceY(c.targetX, this.tier);
       c.stateTimer = 4.0;
     } else if (isToughDay) {
+      const comfortX = LANDMARKS.campfireX + 7;
+      const comfortY = getWalkSurfaceY(comfortX, this.tier);
       c.state = 'hearth_comfort';
-      c.targetX = this.tier >= 1 ? LANDMARKS.campfireX + 8 : LANDMARKS.campfireX + 6;
-      c.targetY = getWalkSurfaceY(c.targetX, this.tier);
+      c.x = comfortX;
+      c.y = comfortY;
+      c.targetX = comfortX;
+      c.targetY = comfortY;
+      c.facing = -1;
+      c.hopOffset = 0;
+      c.hopVel = 0;
       c.emote = 'heart';
       c.emoteTimer = 3.0;
       c.stateTimer = 5.0;
@@ -1920,23 +1927,20 @@ export class TerrariumSim {
     }
 
     if (isToughDay) {
+      const comfortX = LANDMARKS.campfireX + 7;
+      const comfortY = getWalkSurfaceY(comfortX, this.tier);
       c.state = 'hearth_comfort';
-      const comfortX = this.tier >= 1 ? LANDMARKS.campfireX + 8 : LANDMARKS.campfireX + 6;
-      const dx = comfortX - c.x;
-      if (Math.abs(dx) > 1.2) {
-        c.facing = dx > 0 ? 1 : -1;
-        c.x += Math.sign(dx) * Math.min(Math.abs(dx), 16 * dt);
-      } else {
-        c.x = comfortX;
-        c.facing = -1;
-        c.stateTimer -= dt;
-        if (c.stateTimer <= 0) {
-          c.emote = 'heart';
-          c.emoteTimer = 2.4;
-          c.stateTimer = 5.0 + this.rng() * 3.0;
-        }
+      c.x = comfortX;
+      c.y = comfortY;
+      c.targetX = comfortX;
+      c.targetY = comfortY;
+      c.facing = -1;
+      c.stateTimer -= dt;
+      if (c.stateTimer <= 0) {
+        c.emote = 'heart';
+        c.emoteTimer = 2.4;
+        c.stateTimer = 5.0 + this.rng() * 3.0;
       }
-      c.y = getWalkSurfaceY(Math.round(c.x), this.tier);
       return;
     }
 

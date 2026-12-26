@@ -67,12 +67,10 @@ export function VitalityConsistencyGrid({
 
   const activeHabits = useMemo(() => habits.filter((h) => h.active), [habits]);
 
-  const { tiles, columnHeaders, loggedCount, highCount, journalCount } = useMemo(() => {
+  const { tiles, leadingPads, trailingPads, loggedCount, highCount, journalCount } = useMemo(() => {
     const windowDays = getLastNCalendarDays(todayKey, 28);
-    const headers = windowDays.slice(0, 7).map((date) => {
-      const dow = parseLocalDateKey(date).getDay();
-      return DAY_LETTERS[dow] ?? '';
-    });
+    const firstDow = windowDays.length > 0 ? parseLocalDateKey(windowDays[0]).getDay() : 0;
+    const trailing = (7 - ((firstDow + windowDays.length) % 7)) % 7;
 
     const out: GridTile[] = [];
     let logged = 0;
@@ -121,7 +119,8 @@ export function VitalityConsistencyGrid({
 
     return {
       tiles: out,
-      columnHeaders: headers,
+      leadingPads: firstDow,
+      trailingPads: trailing,
       loggedCount: logged,
       highCount: high,
       journalCount: journals,
@@ -160,15 +159,18 @@ export function VitalityConsistencyGrid({
       </div>
 
       <div className="p-4 bg-[#0C0E12]/60 space-y-2.5">
-        {/* Dynamic 7-Column Weekday Headers aligned to exact 28-day window */}
+        {/* Standard Sunday-first S M T W T F S Weekday Headers */}
         <div className="grid grid-cols-7 gap-1.5 text-center font-mono text-[10px] text-slate-400">
-          {columnHeaders.map((lbl, idx) => (
+          {DAY_LETTERS.map((lbl, idx) => (
             <span key={`${lbl}-${idx}`}>{lbl}</span>
           ))}
         </div>
 
-        {/* Exact 4x7 (28-day) Calendar Tile Matrix */}
+        {/* True-Weekday Aligned 28-Day Calendar Tile Matrix */}
         <div className="grid grid-cols-7 gap-1.5" role="grid" aria-label="Last 28 days vitality matrix">
+          {Array.from({ length: leadingPads }).map((_, idx) => (
+            <div key={`pad-start-${idx}`} aria-hidden="true" className="h-10 rounded-lg" />
+          ))}
           {tiles.map((tile) => {
             const isSelected = selectedTile?.date === tile.date;
 
@@ -239,6 +241,9 @@ export function VitalityConsistencyGrid({
               </button>
             );
           })}
+          {Array.from({ length: trailingPads }).map((_, idx) => (
+            <div key={`pad-end-${idx}`} aria-hidden="true" className="h-10 rounded-lg" />
+          ))}
         </div>
 
         {/* Crisp Monochrome 4-Step Luminance & Indicator Legend */}
@@ -849,6 +854,8 @@ function categoryCode(category: PlaybookCategory): string {
       return 'Lag Risk';
     case 'High-ROI Lever':
       return 'High-ROI Lever';
+    case 'Threshold':
+      return 'Threshold';
     case 'Weekly Dip':
       return 'Weekly Dip';
     case 'Synergy':
@@ -868,23 +875,21 @@ export function ActionPlaybookSection({
   playbook,
   onTriggerAction,
 }: ActionPlaybookSectionProps) {
-  // Streamlined Cold-Start Calibration Progress Card (< 7 logged days)
+  // Compact 1-line Cold-Start Calibration Progress Bar (< 7 logged days)
   if (!playbook.calibrated) {
     const pct = Math.min(100, Math.round((playbook.loggedDays / playbook.requiredDays) * 100));
-    const daysLeft7 = Math.max(0, 7 - playbook.loggedDays);
-    const daysLeft14 = Math.max(0, 14 - playbook.loggedDays);
     return (
       <section
-        aria-label="Calibration Progress"
+        aria-label="Baseline calibration progress"
         data-testid="playbook-cold-start"
-        className="rounded-2xl border border-white/[0.07] bg-[#141820] p-4 space-y-3"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] px-4 py-3.5 space-y-2"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
-            Calibration Progress
-          </h2>
-          <span className="font-mono text-xs font-semibold tabular-nums text-[#F1F5F9]">
-            {playbook.loggedDays} / {playbook.requiredDays} days
+          <span className="text-xs font-medium text-[#F1F5F9]">
+            Building your baseline · {playbook.loggedDays} of {playbook.requiredDays} days logged
+          </span>
+          <span className="font-mono text-[11px] tabular-nums text-slate-400">
+            {pct}%
           </span>
         </div>
 
@@ -895,22 +900,9 @@ export function ActionPlaybookSection({
           />
         </div>
 
-        <ul className="space-y-1.5 text-xs leading-relaxed text-slate-400">
-          <li className="flex items-start gap-2">
-            <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#F1F5F9] shrink-0" aria-hidden="true" />
-            <span>
-              <strong className="font-medium text-slate-200">Day 7 ({daysLeft7}d left):</strong>{' '}
-              Habit Impact plot, weekday rhythm, and ranked Action Playbook.
-            </span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0" aria-hidden="true" />
-            <span>
-              <strong className="font-medium text-slate-300">Day 14 ({daysLeft14}d left):</strong>{' '}
-              Next-day lag forecasts, habit synergies, and Clear Signal grades.
-            </span>
-          </li>
-        </ul>
+        <p className="text-[11.5px] leading-relaxed text-slate-400">
+          Your personal patterns, habit lifts, and tipping points appear automatically at Day 7.
+        </p>
       </section>
     );
   }
