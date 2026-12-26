@@ -51,6 +51,7 @@ interface TerrariumCanvasProps {
   onCompanionTap?: () => void;
   onOpenKeepsakes?: () => void;
   onViewTodayKeepsake?: (keepsake: KeepsakeRecord) => void;
+  compactPreview?: boolean;
 }
 
 const W = TERRARIUM_W;
@@ -1805,6 +1806,7 @@ export function TerrariumCanvas({
   onCompanionTap,
   onOpenKeepsakes,
   onViewTodayKeepsake,
+  compactPreview = false,
 }: TerrariumCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<TerrariumSim | null>(null);
@@ -2014,20 +2016,20 @@ export function TerrariumCanvas({
       data-botanical-stage={evolution.botanicalStage}
       data-companion-species={companion.species}
       data-tap-zone={tapFeedback?.zone ?? ''}
-      className="relative overflow-hidden rounded-2xl border border-[#2D3831] bg-[#111513]"
+      className="relative overflow-hidden rounded-3xl border border-white/[0.06] bg-[#161B18]"
     >
       {/* Tiny corner Camp Keepsake Album button */}
-      {onOpenKeepsakes && (
+      {onOpenKeepsakes && !compactPreview && (
         <button
           type="button"
           onClick={onOpenKeepsakes}
           aria-label={`Open Camp Keepsake Album (${keepsakeCount} collected)`}
           title="Camp Keepsake Album"
           data-testid="open-keepsakes-btn"
-          className={`absolute top-2.5 right-2.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-[10px] font-bold transition-colors ${
+          className={`absolute top-3 right-3 z-10 inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
             unviewedTodayKeepsake
-              ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-              : 'border-[#39473E] bg-[#131715]/88 text-[#EFECE4] hover:border-[#EFECE4]'
+              ? 'bg-[#EFECE4] text-[#111412]'
+              : 'bg-[#0E1110]/75 text-[#EFECE4] backdrop-blur-xs hover:bg-[#0E1110]'
           }`}
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -2045,85 +2047,85 @@ export function TerrariumCanvas({
         className="block w-full aspect-[160/104] pixel-canvas cursor-pointer select-none touch-manipulation"
       />
 
-      {/* Compact Camp Dispatch & Tier Progress Bar inside the bottom of the terrarium frame */}
-      <div className="px-3 pb-3 pt-1 bg-gradient-to-t from-[#111513] via-[#111513]/92 to-transparent">
-        <div className="rounded-xl border border-[#323E37] bg-[#161C19]/96 px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p
-              data-testid="terrarium-camp-heading"
-              className="text-xs font-semibold text-[#EFECE4] truncate"
-            >
-              {campName ? `${campName} · ` : ''}Tier {growth.tier} ·{' '}
-              {evergreenLabel ?? growth.tierName}
-            </p>
-            <span className="font-mono text-[11px] tabular-nums text-[#CBD3C9] whitespace-nowrap shrink-0">
-              {growth.isMaxTier && growth.nextEvergreenPoints
-                ? `${growth.totalPoints} / ${growth.nextEvergreenPoints} pts`
-                : `${growth.totalPoints} / ${growth.nextTierPoints ?? growth.totalPoints} pts`}
-            </span>
-          </div>
-
-          <div
-            className="mt-2 h-2 w-full overflow-hidden rounded-full border border-[#323E37] bg-[#111513]"
-            role="progressbar"
-            aria-label="Progress toward next terrarium milestone"
-            aria-valuenow={progressPercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
+      {/* Unified Camp Dispatch & Tier Progress Strip — quiet top hairline, zero nested box */}
+      <div className="border-t border-white/[0.06] bg-[#161B18] px-4 py-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <p
+            data-testid="terrarium-camp-heading"
+            className="text-[13px] font-semibold tracking-tight text-[#EFECE4] truncate"
           >
-            <div
-              className="h-full rounded-full bg-[#EFECE4] transition-all duration-300"
-              style={{ width: `${Math.max(growth.totalPoints > 0 ? 5 : 0, progressPercent)}%` }}
-            />
-          </div>
+            {campName ? `${campName} · ` : ''}Tier {growth.tier} ·{' '}
+            {evergreenLabel ?? growth.tierName}
+          </p>
+          <span className="font-mono text-[11px] tabular-nums text-neutral-400 whitespace-nowrap shrink-0">
+            {growth.isMaxTier && growth.nextEvergreenPoints
+              ? `${growth.totalPoints} / ${growth.nextEvergreenPoints} pts`
+              : `${growth.totalPoints} / ${growth.nextTierPoints ?? growth.totalPoints} pts`}
+          </span>
+        </div>
 
-          <div className="mt-2 flex items-start gap-2">
-            <span className="mt-0.5 shrink-0">
-              <WeatherGlyph weather={weather} season={evolution.season} />
-            </span>
-            <p
-              className="text-xs leading-snug text-[#D6DDD4] line-clamp-2"
-              data-testid="terrarium-caption"
+        <div
+          className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
+          role="progressbar"
+          aria-label="Progress toward next terrarium milestone"
+          aria-valuenow={progressPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="h-full rounded-full bg-[#EFECE4] transition-all duration-300"
+            style={{ width: `${Math.max(growth.totalPoints > 0 ? 5 : 0, progressPercent)}%` }}
+          />
+        </div>
+
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 shrink-0">
+            <WeatherGlyph weather={weather} season={evolution.season} />
+          </span>
+          <p
+            className="text-xs leading-relaxed text-neutral-300 line-clamp-2"
+            data-testid="terrarium-caption"
+          >
+            {dispatchLine}
+          </p>
+        </div>
+
+        {/* Single subtle high-contrast pill when a new daily keepsake was found today (clears once viewed) */}
+        {unviewedTodayKeepsake && onViewTodayKeepsake && !compactPreview && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => onViewTodayKeepsake(unviewedTodayKeepsake)}
+              data-testid="today-keepsake-pill"
+              className="w-full inline-flex min-h-[38px] items-center justify-between gap-2 rounded-2xl bg-[#EFECE4] px-3.5 py-1.5 text-xs font-semibold text-[#111412] hover:bg-white active:scale-[0.99] transition-all touch-manipulation"
             >
-              {dispatchLine}
-            </p>
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {companion.name} brought you a keepsake
+                </span>
+              </span>
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wide shrink-0">
+                View →
+              </span>
+            </button>
           </div>
+        )}
 
-          {/* Single subtle high-contrast pill when a new daily keepsake was found today (clears once viewed) */}
-          {unviewedTodayKeepsake && onViewTodayKeepsake && (
-            <div className="mt-2 pt-2 border-t border-[#252F29]">
-              <button
-                type="button"
-                onClick={() => onViewTodayKeepsake(unviewedTodayKeepsake)}
-                data-testid="today-keepsake-pill"
-                className="w-full inline-flex min-h-[34px] items-center justify-between gap-2 rounded-lg border-2 border-[#EFECE4] bg-[#EFECE4] px-3 py-1 text-xs font-semibold text-[#131715] hover:bg-white active:scale-[0.99] transition-all"
-              >
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {companion.name} brought you a keepsake
-                  </span>
-                </span>
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wide shrink-0">
-                  View →
-                </span>
-              </button>
-            </div>
-          )}
-
-          <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[#252F29] pt-1.5">
+        {!compactPreview && (
+          <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
             <span
-              className="font-mono text-[10px] tracking-wide text-[#A8B0A6] tabular-nums truncate"
+              className="font-mono text-[10.5px] tracking-wide text-neutral-400 tabular-nums truncate"
               data-testid="terrarium-population"
             >
               {residentLabel} · {formatSeasonLabel(evolution.season)}
               {decayBadge ? ` · ${decayBadge}` : ` · ${evolution.botanicalLabel}`}
             </span>
-            <span className="text-[10px] text-[#7E8A80] whitespace-nowrap shrink-0">
+            <span className="text-[11px] text-neutral-500 whitespace-nowrap shrink-0">
               Tap {companion.name}
             </span>
           </div>
-        </div>
+        )}
       </div>
     </section>
   );

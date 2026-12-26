@@ -1071,26 +1071,26 @@ export default function App() {
       className={`h-[100dvh] w-full overflow-hidden transition-colors duration-200 ${
         bwPreview ? 'grayscale' : ''
       } ${
-        isLabMode ? 'bg-[#090B0E] text-[#F1F5F9]' : 'bg-[#0C0F0D] text-[#EFECE4]'
+        isLabMode ? 'bg-[#0C0E12] text-[#F1F5F9]' : 'bg-[#0E1110] text-[#EFECE4]'
       }`}
     >
       {/* Strict viewport flex column: full-bleed on mobile, max-w-[480px] centered with subtle frame on desktop */}
       <div
         className={`h-[100dvh] flex flex-col overflow-hidden max-w-[480px] mx-auto w-full transition-colors duration-200 sm:border-x ${
           isLabMode
-            ? 'bg-[#0E1014] sm:border-[#1E232D]'
-            : 'bg-[#131715] sm:border-[#212A25]'
+            ? 'bg-[#0C0E12] sm:border-white/[0.07]'
+            : 'bg-[#0E1110] sm:border-white/[0.06]'
         }`}
       >
         {/* Top App Bar (permanently pinned shrink-0 with iOS safe-area top inset) */}
         <header
           className={`shrink-0 z-30 pt-[env(safe-area-inset-top)] border-b transition-colors duration-200 ${
             isLabMode
-              ? 'bg-[#0E1014] border-[#252A34]'
-              : 'bg-[#131715] border-[#222B26]'
+              ? 'bg-[#0C0E12] border-white/[0.07]'
+              : 'bg-[#0E1110] border-white/[0.06]'
           }`}
         >
-          <div className="flex items-center justify-between gap-1.5 h-14 px-3.5">
+          <div className="flex items-center justify-between gap-1.5 h-14 px-4">
             <span
               data-testid="header-camp-name"
               className={`text-base font-semibold tracking-tight truncate max-w-[150px] shrink-0 ${
@@ -1109,7 +1109,7 @@ export default function App() {
                 />
               )}
               {activeTab === 'lab' && (
-                <span className="font-mono text-[11px] text-[#94A3B8] whitespace-nowrap mr-1">
+                <span className="font-mono text-[11px] text-slate-400 whitespace-nowrap mr-1">
                   Lab Mode
                 </span>
               )}
@@ -1125,12 +1125,12 @@ export default function App() {
                 aria-label="Settings and Wellness Alerts"
                 data-testid="open-settings-bell-btn"
                 data-tour="header-bell"
-                className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border transition-colors shrink-0 ${
+                className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full transition-colors shrink-0 touch-manipulation ${
                   settingsOpen
-                    ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
+                    ? 'bg-[#EFECE4] text-[#111412]'
                     : isLabMode
-                      ? 'border-[#252A34] bg-[#161920] text-[#94A3B8] hover:text-[#F1F5F9]'
-                      : 'border-[#2B362F] bg-[#1B211E] text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4]'
+                      ? 'bg-[#141820] text-slate-300 hover:bg-[#1E2430] hover:text-[#F1F5F9]'
+                      : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C] hover:text-[#EFECE4]'
                 }`}
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
@@ -1140,8 +1140,8 @@ export default function App() {
                     data-testid="bell-active-dot"
                     className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full border ${
                       settingsOpen
-                        ? 'bg-[#131715] border-[#EFECE4]'
-                        : 'bg-[#EFECE4] border-[#131715]'
+                        ? 'bg-[#111412] border-[#EFECE4]'
+                        : 'bg-[#EFECE4] border-[#0E1110]'
                     }`}
                   />
                 )}
@@ -1178,7 +1178,7 @@ export default function App() {
         <main
           ref={mainRef}
           data-testid="main-scroll-area"
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-4 pb-6"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-5 pb-8"
         >
           {dbError ? (
             <div
@@ -1350,7 +1350,7 @@ export default function App() {
           <InstallGate previewMode onExitPreview={() => setPreviewInstallGate(false)} />
         )}
 
-        {/* Pass 7: Interactive First-Time Spotlight Tutorial & Mandatory Personalization */}
+        {/* Dedicated Full-Screen 6-Step Setup Wizard */}
         <OnboardingTour
           isOpen={showOnboardingTour}
           replayMode={replayTourOpen && profile.onboardingComplete}
@@ -1364,6 +1364,11 @@ export default function App() {
           monthlyGoals={monthlyGoals}
           customChipsPrefs={customChipsPrefs}
           notificationSettings={notificationSettings}
+          growth={displayGrowth}
+          weather={displayWeather}
+          evolution={displayEvolution}
+          checkInPulse={checkInPulse}
+          isToughDay={displayIsToughDay}
           onSwitchTab={setActiveTab}
           onUpdateProfile={handleUpdateProfile}
           onSetBwPreview={setBwPreview}

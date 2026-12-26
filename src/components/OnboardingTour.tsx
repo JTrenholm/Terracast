@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Compass,
   Contrast,
-  Flame,
-  Lock,
-  Pencil,
+  FlaskConical,
+  Minus,
+  Moon,
   Plus,
-  Sparkles,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import type { NotificationSettings, NotificationTone } from '../db/notificationSettings';
 import {
+  CAMP_NAME_PLACEHOLDERS,
   COMPANION_SPECIES_OPTIONS,
   isValidCampName,
   isValidCompanionName,
@@ -30,6 +29,8 @@ import {
 } from '../db/profileStore';
 import { isValidPillarScore } from '../engine/vitality';
 import type {
+  CheckInPulseSignal,
+  CityGrowth,
   CompanionSpecies,
   DailyLog,
   Habit,
@@ -37,9 +38,12 @@ import type {
   MonthlyGoal,
   Pillar,
   TabId,
+  TerrariumEvolution,
+  WeatherState,
 } from '../types/models';
 import { CompanionSpeciesIcon } from './CompanionSpeciesIcon';
 import { PILLAR_INFO, PillarBadge } from './PillarBadge';
+import { TerrariumCanvas } from './TerrariumCanvas';
 
 interface OnboardingTourProps {
   isOpen: boolean;
@@ -54,6 +58,11 @@ interface OnboardingTourProps {
   monthlyGoals: MonthlyGoal[];
   customChipsPrefs: CustomChipsPrefs;
   notificationSettings: NotificationSettings;
+  growth: CityGrowth;
+  weather: WeatherState;
+  evolution: TerrariumEvolution;
+  checkInPulse: CheckInPulseSignal | null;
+  isToughDay?: boolean;
   onSwitchTab: (tab: TabId) => void;
   onUpdateProfile: (profile: UserProfile) => void;
   onSetBwPreview: (enabled: boolean) => void;
@@ -67,71 +76,48 @@ interface OnboardingTourProps {
   onExitReplay?: () => void;
 }
 
-interface SpotlightRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-interface TourStepMeta {
+interface WizardStepMeta {
   stepNumber: 1 | 2 | 3 | 4 | 5 | 6;
-  tab: TabId;
-  tourTarget: string;
-  secondaryTourTarget?: string;
   title: string;
-  explanation: string;
+  subtitle: string;
 }
 
-const TOUR_STEPS: readonly TourStepMeta[] = [
+const WIZARD_STEPS: readonly WizardStepMeta[] = [
   {
     stepNumber: 1,
-    tab: 'today',
-    tourTarget: 'terrarium-card',
-    title: 'Name Your Camp & Display Vibe',
-    explanation:
-      'Checking in permanently grows your living pixel terrarium; your Physical, Mental, and Spiritual pulse shapes the weather and residents with zero streak punishment.',
+    title: 'Name Your Camp & Companion',
+    subtitle:
+      'Your living pixel terrarium grows permanently with every check-in—zero streak punishment. Give your camp and companion a name that feels like home.',
   },
   {
     stepNumber: 2,
-    tab: 'today',
-    tourTarget: 'vitality-checkin',
-    title: 'Feel the Sky Shift',
-    explanation:
-      'Your 15-second daily floor—tapping 1–5 vitals drives a gentle 7-day rolling average, and skipped days never count as zero.',
+    title: 'Log Today’s Pulse',
+    subtitle:
+      'Tap 1–5 for Physical, Mental, and Spiritual below and watch your camp’s sky and companion react in real time.',
   },
   {
     stepNumber: 3,
-    tab: 'today',
-    tourTarget: 'habits-card',
-    title: 'Make Your Daily Habits 100% Yours',
-    explanation:
-      'Keep your daily list tight (3–7 habits) so it stays realistic on low-energy days. Personalize at least 1 habit for each pillar so nothing feels generic.',
+    title: 'Make Your Daily Habits Yours',
+    subtitle:
+      'Keep 3 to 7 realistic habits you can actually touch on low-energy days. Personalize at least one habit in each pillar.',
   },
   {
     stepNumber: 4,
-    tab: 'journal',
-    tourTarget: 'journal-editor',
-    title: 'Personalize Context Chips & Anchor Note',
-    explanation:
-      'Quick Pulse (Win / Leak / Lever) and Context Chips feed the offline negation-aware text engine so you can uncover what actually energizes or drains you.',
+    title: 'Context Chips & Day 1 Intention',
+    subtitle:
+      'Add at least 2 personal context chips and a short intention so your offline journal starts learning what energizes or drains you.',
   },
   {
     stepNumber: 5,
-    tab: 'compass',
-    tourTarget: 'compass-goals',
-    title: 'Create Your First Monthly 1% Goal & Sparks',
-    explanation:
-      'Monthly goals track flexible reps instead of brittle streaks, and their Spark Pool powers the "Stuck / Off?" paralysis-breaker cards.',
+    title: 'First Monthly Goal & Sparks',
+    subtitle:
+      'Set one steady monthly target with 2 tiny 2-minute Sparks so you always have a friction-free way in when you feel stuck.',
   },
   {
     stepNumber: 6,
-    tab: 'lab',
-    tourTarget: 'lab-header',
-    secondaryTourTarget: 'header-bell',
-    title: 'Set Evening Cutoffs & Meet the Lab',
-    explanation:
-      'Terracast protects your evenings with calm Phone-Off and Sleep Wind-Down curtains, while the sleek Data Lab stays quietly in Standby until you want charts or N-of-1 trials.',
+    title: 'Protect Your Evenings',
+    subtitle:
+      'Choose calm local check-in and screen-off times. Everything stays offline on your device.',
   },
 ];
 
@@ -145,25 +131,13 @@ const STARTER_HABIT_LABELS = new Set([
 ]);
 
 const PILLARS: Pillar[] = ['physical', 'mental', 'spiritual'];
-const TONE_OPTIONS: ReadonlyArray<{ id: NotificationTone; label: string }> = [
-  { id: 'cozy', label: 'Cozy' },
-  { id: 'direct', label: 'Direct' },
-  { id: 'coach', label: 'Coach' },
-];
+const SCORES = [1, 2, 3, 4, 5] as const;
 
-function measureTourElement(attr: string): SpotlightRect | null {
-  if (typeof document === 'undefined') return null;
-  const el = document.querySelector(`[data-tour="${attr}"]`);
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return null;
-  return {
-    top: r.top,
-    left: r.left,
-    width: r.width,
-    height: r.height,
-  };
-}
+const TONE_OPTIONS: ReadonlyArray<{ id: NotificationTone; label: string; desc: string }> = [
+  { id: 'cozy', label: 'Cozy', desc: 'Gentle & warm' },
+  { id: 'direct', label: 'Direct', desc: 'Short & clear' },
+  { id: 'coach', label: 'Coach', desc: 'Grounded nudge' },
+];
 
 export function OnboardingTour({
   isOpen,
@@ -177,7 +151,11 @@ export function OnboardingTour({
   monthlyGoals,
   customChipsPrefs,
   notificationSettings,
-  onSwitchTab,
+  growth,
+  weather,
+  evolution,
+  checkInPulse,
+  isToughDay = false,
   onUpdateProfile,
   onSetBwPreview,
   onSetPillarScore,
@@ -190,12 +168,6 @@ export function OnboardingTour({
   onExitReplay,
 }: OnboardingTourProps) {
   const [stepIdx, setStepIdx] = useState(0);
-  const [spotlightRect, setSpotlightRect] = useState<SpotlightRect | null>(null);
-  const [secondaryRect, setSecondaryRect] = useState<SpotlightRect | null>(null);
-  const [viewport, setViewport] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 390,
-    h: typeof window !== 'undefined' ? window.innerHeight : 844,
-  }));
   const [savingStep, setSavingStep] = useState(false);
 
   // Step 1 state
@@ -230,7 +202,10 @@ export function OnboardingTour({
   const [sleepTime, setSleepTime] = useState('22:30');
   const [toneDraft, setToneDraft] = useState<NotificationTone>(notificationSettings.tone);
 
-  // Hydrate drafts cleanly whenever the tour opens
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const intentionRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Hydrate drafts cleanly whenever the wizard opens
   useEffect(() => {
     if (!isOpen) return;
     setStepIdx(0);
@@ -285,102 +260,19 @@ export function OnboardingTour({
     setToneDraft(notificationSettings.tone);
   }, [isOpen]);
 
-  const currentStep = TOUR_STEPS[stepIdx];
-
-  // Auto-switch tabs when step changes
+  // Reset scroll to top on step change
   useEffect(() => {
     if (!isOpen) return;
-    onSwitchTab(currentStep.tab);
-  }, [isOpen, currentStep.tab, onSwitchTab]);
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [isOpen, stepIdx]);
 
-  // Scroll spotlight target into view and continuously measure its live bounding box
-  const updateRects = useCallback(() => {
-    if (!isOpen) return;
-    const nextW = window.innerWidth;
-    const nextH = window.innerHeight;
-    setViewport((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
-
-    const nextPrimary = measureTourElement(currentStep.tourTarget);
-    setSpotlightRect((prev) => {
-      if (prev === null && nextPrimary === null) return prev;
-      if (
-        prev &&
-        nextPrimary &&
-        Math.abs(prev.top - nextPrimary.top) < 0.5 &&
-        Math.abs(prev.left - nextPrimary.left) < 0.5 &&
-        Math.abs(prev.width - nextPrimary.width) < 0.5 &&
-        Math.abs(prev.height - nextPrimary.height) < 0.5
-      ) {
-        return prev;
-      }
-      return nextPrimary;
-    });
-
-    const nextSecondary = currentStep.secondaryTourTarget
-      ? measureTourElement(currentStep.secondaryTourTarget)
-      : null;
-    setSecondaryRect((prev) => {
-      if (prev === null && nextSecondary === null) return prev;
-      if (
-        prev &&
-        nextSecondary &&
-        Math.abs(prev.top - nextSecondary.top) < 0.5 &&
-        Math.abs(prev.left - nextSecondary.left) < 0.5 &&
-        Math.abs(prev.width - nextSecondary.width) < 0.5 &&
-        Math.abs(prev.height - nextSecondary.height) < 0.5
-      ) {
-        return prev;
-      }
-      return nextSecondary;
-    });
-  }, [isOpen, currentStep.tourTarget, currentStep.secondaryTourTarget]);
-
+  // Auto-grow Day 1 intention textarea
   useLayoutEffect(() => {
-    if (!isOpen) return;
-
-    let scheduledRaf = 0;
-    const scheduleMeasure = () => {
-      if (scheduledRaf) return;
-      scheduledRaf = window.requestAnimationFrame(() => {
-        scheduledRaf = 0;
-        updateRects();
-      });
-    };
-
-    const scrollAndMeasure = () => {
-      const target = document.querySelector(`[data-tour="${currentStep.tourTarget}"]`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-      updateRects();
-    };
-
-    const raf1 = window.requestAnimationFrame(() => {
-      scrollAndMeasure();
-    });
-    const t1 = window.setTimeout(updateRects, 180);
-    const t2 = window.setTimeout(updateRects, 420);
-
-    window.addEventListener('resize', scheduleMeasure);
-    window.addEventListener('scroll', scheduleMeasure, true);
-
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => scheduleMeasure());
-      const target = document.querySelector(`[data-tour="${currentStep.tourTarget}"]`);
-      if (target) observer.observe(target);
-    }
-
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      if (scheduledRaf) window.cancelAnimationFrame(scheduledRaf);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.removeEventListener('resize', scheduleMeasure);
-      window.removeEventListener('scroll', scheduleMeasure, true);
-      observer?.disconnect();
-    };
-  }, [isOpen, stepIdx, currentStep.tourTarget, updateRects]);
+    const el = intentionRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [intentionDraft, stepIdx]);
 
   // Live step validation
   const step1Valid = isValidCampName(campNameDraft) && isValidCompanionName(companionNameDraft);
@@ -420,13 +312,17 @@ export function OnboardingTour({
     if (stepIdx === 0 && !step1Valid) {
       if (!isValidCampName(campNameDraft)) {
         return campNameDraft.trim().toLowerCase() === 'terracast'
-          ? 'Pick a personal camp name instead of the default "Terracast".'
+          ? 'Pick a personal camp name instead of "Terracast" to continue.'
           : 'Enter a Camp Name (at least 2 characters) to continue.';
       }
-      return 'Give your terrarium companion a short name to continue.';
+      return 'Give your companion a short name to continue.';
     }
     if (stepIdx === 1 && !step2Valid) {
-      return 'Log all 3 pillars (Physical, Mental, Spiritual) to feel the sky respond.';
+      const missing: string[] = [];
+      if (!isValidPillarScore(todayLog.physical)) missing.push('Physical');
+      if (!isValidPillarScore(todayLog.mental)) missing.push('Mental');
+      if (!isValidPillarScore(todayLog.spiritual)) missing.push('Spiritual');
+      return `Tap a 1–5 rating for ${missing.join(', ')} to continue.`;
     }
     if (stepIdx === 2 && !step3Validation.valid) {
       return step3Validation.message;
@@ -437,18 +333,36 @@ export function OnboardingTour({
     if (stepIdx === 4 && !step5Validation.valid) {
       return step5Validation.message;
     }
+    if (stepIdx === 5 && !step6Valid) {
+      return 'Pick a time for Check-In, Phone-Off, and Sleep Wind-Down.';
+    }
     return null;
   }, [
     stepIdx,
     step1Valid,
     campNameDraft,
     step2Valid,
+    todayLog.physical,
+    todayLog.mental,
+    todayLog.spiritual,
     step3Validation,
     step4Validation,
     step5Validation,
+    step6Valid,
   ]);
 
+  const previewCompanion = useMemo(
+    () => ({
+      ...profile.companion,
+      name: companionNameDraft.trim() || 'Pip',
+      species: companionSpeciesDraft,
+    }),
+    [profile.companion, companionNameDraft, companionSpeciesDraft]
+  );
+
   if (!isOpen) return null;
+
+  const currentStep = WIZARD_STEPS[stepIdx];
 
   // Step 3 helpers
   const updateHabitDraft = (id: string, patch: Partial<OnboardingHabitDraft>) => {
@@ -627,372 +541,281 @@ export function OnboardingTour({
     }
   };
 
-  // Compute safe padded cutout rectangle for the spotlight overlay
-  const pad = 6;
-  const cut = spotlightRect
-    ? {
-        top: Math.max(4, spotlightRect.top - pad),
-        left: Math.max(4, spotlightRect.left - pad),
-        width: Math.min(viewport.w - 8, spotlightRect.width + pad * 2),
-        height: Math.min(viewport.h - 8, spotlightRect.height + pad * 2),
-      }
-    : null;
-
-  const cutBottom = cut ? Math.min(viewport.h, cut.top + cut.height) : 0;
-  const cutRight = cut ? Math.min(viewport.w, cut.left + cut.width) : 0;
-
-  // Dock setup card at top only if spotlight is strictly in the lower half of the viewport
-  const dockAtTop =
-    cut !== null && cut.top > viewport.h * 0.45 && cutBottom > viewport.h * 0.68;
-
-  // Reserve space for the permanently pinned bottom nav (64px) so BottomNav stays visibly grounded
-  const bottomNavReserve = 66;
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Terracast setup step ${currentStep.stepNumber} of 6: ${currentStep.title}`}
-      data-testid="onboarding-tour"
-      data-tour-step={currentStep.stepNumber}
-      className="fixed inset-0 z-40 pointer-events-none"
+      aria-label={`Terracast setup step ${currentStep.stepNumber} of 6`}
+      data-testid="onboarding-tour-overlay"
+      className="fixed inset-0 z-50 h-[100dvh] w-full flex flex-col bg-[#0E1110] text-[#EFECE4]"
     >
-      {/* 1. Real Cutout Dimmed Backdrop (4-piece scrim keeps spotlighted element clickable!) */}
-      {cut ? (
-        <>
-          <div
-            aria-hidden="true"
-            className="fixed left-0 right-0 top-0 bg-[#080A09]/78 pointer-events-auto"
-            style={{ height: `${Math.max(0, cut.top)}px` }}
-          />
-          <div
-            aria-hidden="true"
-            className="fixed left-0 right-0 bg-[#080A09]/78 pointer-events-auto"
-            style={{
-              top: `${cutBottom}px`,
-              bottom: `${bottomNavReserve}px`,
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="fixed left-0 bg-[#080A09]/78 pointer-events-auto"
-            style={{
-              top: `${cut.top}px`,
-              width: `${Math.max(0, cut.left)}px`,
-              height: `${Math.max(0, cutBottom - cut.top)}px`,
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="fixed right-0 bg-[#080A09]/78 pointer-events-auto"
-            style={{
-              top: `${cut.top}px`,
-              left: `${cutRight}px`,
-              height: `${Math.max(0, cutBottom - cut.top)}px`,
-            }}
-          />
-
-          {/* Crisp 2px High-Contrast Spotlight Highlight Ring */}
-          <div
-            aria-hidden="true"
-            data-testid="spotlight-ring"
-            className="fixed rounded-2xl border-2 border-[#EFECE4] pointer-events-none transition-all duration-200"
-            style={{
-              top: `${cut.top}px`,
-              left: `${cut.left}px`,
-              width: `${cut.width}px`,
-              height: `${cut.height}px`,
-              boxShadow: '0 0 0 2px rgba(19, 23, 21, 0.9), 0 0 0 4px rgba(239, 236, 228, 0.3)',
-            }}
-          />
-        </>
-      ) : (
-        <div
-          aria-hidden="true"
-          className="fixed inset-x-0 top-0 bg-[#080A09]/78 pointer-events-auto"
-          style={{ bottom: `${bottomNavReserve}px` }}
-        />
-      )}
-
-      {/* Optional secondary spotlight ring (e.g. header bell on Step 6) */}
-      {secondaryRect && (
-        <div
-          aria-hidden="true"
-          data-testid="spotlight-secondary-ring"
-          className="fixed rounded-xl border-2 border-dashed border-[#EFECE4] pointer-events-none transition-all duration-200"
-          style={{
-            top: `${Math.max(2, secondaryRect.top - 4)}px`,
-            left: `${Math.max(2, secondaryRect.left - 4)}px`,
-            width: `${secondaryRect.width + 8}px`,
-            height: `${secondaryRect.height + 8}px`,
-          }}
-        />
-      )}
-
-      {/* 2. Docked Scrollable Guided Setup Card */}
-      <div
-        className={`fixed inset-x-0 flex justify-center px-3 pointer-events-none ${
-          dockAtTop ? 'top-16' : ''
-        }`}
-        style={dockAtTop ? undefined : { bottom: `${bottomNavReserve + 8}px` }}
-      >
-        <div
-          data-testid="tour-setup-card"
-          className="pointer-events-auto flex max-h-[58dvh] w-full max-w-[464px] flex-col overflow-hidden rounded-2xl border-2 border-[#EFECE4] bg-[#141916] text-[#EFECE4] shadow-2xl"
-        >
-          {/* Card Header + Monochrome Progress Stepper */}
-          <div className="shrink-0 border-b border-[#2A352E] bg-[#181E1B] px-4 py-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span
-                data-testid="tour-step-badge"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#EFECE4] bg-[#EFECE4] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide text-[#131715]"
-              >
-                Step {currentStep.stepNumber} of 6
-              </span>
-
-              <div className="flex items-center gap-2">
-                {canProceed ? (
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#EFECE4]">
-                    <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
-                    <span>Ready</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#A8B0A6]">
-                    <Lock className="w-3 h-3" aria-hidden="true" />
-                    <span>Personalize to unlock</span>
-                  </span>
-                )}
-
-                {replayMode && onExitReplay && (
-                  <button
-                    type="button"
-                    onClick={onExitReplay}
-                    data-testid="exit-tour-replay-btn"
-                    aria-label="Exit replay tour"
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[#3B4A41] bg-[#131715] px-2 text-[11px] font-medium text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4]"
-                  >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                    <span>Exit</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 6-segment monochrome progress bar */}
-            <div className="grid grid-cols-6 gap-1" aria-hidden="true">
-              {TOUR_STEPS.map((s, idx) => (
+      <div className="h-[100dvh] w-full max-w-[480px] mx-auto flex flex-col overflow-hidden sm:border-x sm:border-white/[0.06]">
+        {/* Sticky Top Bar */}
+        <header className="shrink-0 pt-[env(safe-area-inset-top)] border-b border-white/[0.06] bg-[#0E1110] px-5 pb-3.5">
+          <div className="pt-3.5 space-y-3">
+            {/* 6-Segment Progress Bar */}
+            <div
+              className="grid grid-cols-6 gap-1.5"
+              role="progressbar"
+              aria-label="Setup progress"
+              aria-valuenow={currentStep.stepNumber}
+              aria-valuemin={1}
+              aria-valuemax={6}
+            >
+              {WIZARD_STEPS.map((s, idx) => (
                 <span
                   key={s.stepNumber}
                   className={`h-1.5 rounded-full transition-colors ${
-                    idx <= stepIdx ? 'bg-[#EFECE4]' : 'bg-[#2C3630]'
+                    idx <= stepIdx ? 'bg-[#EFECE4]' : 'bg-white/[0.12]'
                   }`}
                 />
               ))}
             </div>
 
-            <div>
-              <h2 className="text-sm font-bold tracking-tight text-[#EFECE4]">
-                {currentStep.title}
-              </h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#B8C0B6]">
-                {currentStep.explanation}
-              </p>
+            <div className="flex items-center justify-between gap-2">
+              <span
+                data-testid="tour-step-label"
+                className="font-mono text-xs font-medium text-neutral-400 tabular-nums"
+              >
+                Step {currentStep.stepNumber} of 6
+              </span>
+
+              {replayMode && onExitReplay && (
+                <button
+                  type="button"
+                  onClick={onExitReplay}
+                  data-testid="tour-exit-replay-btn"
+                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-full bg-white/[0.06] text-xs font-medium text-neutral-300 hover:bg-white/[0.12] hover:text-[#EFECE4] transition-colors touch-manipulation"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Close</span>
+                </button>
+              )}
             </div>
           </div>
+        </header>
 
-          {/* Interactive Personalization Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3">
-            {/* STEP 1: Camp Name + Terrarium Companion + Display Vibe */}
-            {stepIdx === 0 && (
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="tour-camp-name"
-                    className="block text-xs font-semibold text-[#EFECE4] mb-1.5"
-                  >
-                    Name Your Camp / Terrarium
-                  </label>
-                  <input
-                    id="tour-camp-name"
-                    type="text"
-                    maxLength={32}
-                    value={campNameDraft}
-                    onChange={(e) => setCampNameDraft(e.target.value)}
-                    placeholder="e.g., Pine Hollow, Cedar Camp, or Mossy Cove"
-                    data-testid="tour-camp-name-input"
-                    className="w-full min-h-[42px] rounded-xl border-2 border-[#3C4B42] bg-[#101412] px-3 text-sm text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
-                  />
-                </div>
+        {/* Focused Scrollable Body */}
+        <div
+          ref={bodyScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 space-y-6"
+        >
+          {/* Step Heading */}
+          <div className="space-y-2">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#EFECE4] leading-tight">
+              {currentStep.title}
+            </h1>
+            <p className="text-sm leading-relaxed text-neutral-400">
+              {currentStep.subtitle}
+            </p>
+          </div>
 
-                {/* Companion Species + Name Picker */}
-                <div className="space-y-2 pt-1 border-t border-[#26302A]">
-                  <span className="block text-xs font-semibold text-[#EFECE4]">
-                    Choose Your Camp Companion
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Companion species">
-                    {COMPANION_SPECIES_OPTIONS.map((opt) => {
-                      const active = companionSpeciesDraft === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          data-testid={`tour-companion-species-${opt.id}`}
-                          onClick={() => {
-                            setCompanionSpeciesDraft(opt.id);
-                            onUpdateProfile({
-                              ...profile,
-                              companion: {
-                                ...profile.companion,
-                                name: companionNameDraft.trim() || profile.companion.name,
-                                species: opt.id,
-                              },
-                            });
-                          }}
-                          className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left transition-colors ${
-                            active
-                              ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                              : 'border-[#313D36] bg-[#101412] text-[#CBD3C9] hover:border-[#6A786F]'
-                          }`}
-                        >
-                          <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-                              active
-                                ? 'border-[#131715]/25 bg-[#131715]'
-                                : 'border-[#2E3A33] bg-[#171C19]'
-                            }`}
-                          >
-                            <CompanionSpeciesIcon species={opt.id} className="w-5 h-5" />
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-bold leading-tight truncate">
-                              {opt.label}
-                            </span>
-                            <span
-                              className={`block text-[10px] leading-tight truncate ${
-                                active ? 'text-[#28312C]' : 'text-[#8C978E]'
-                              }`}
-                            >
-                              {opt.tagline}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+          {/* STEP 1 — Name Your Camp & Meet Your Companion */}
+          {stepIdx === 0 && (
+            <div className="space-y-6">
+              <TerrariumCanvas
+                campName={campNameDraft.trim() || undefined}
+                companion={previewCompanion}
+                isToughDay={isToughDay}
+                growth={growth}
+                weather={weather}
+                evolution={evolution}
+                checkInPulse={checkInPulse}
+                compactPreview
+              />
 
-                  <div>
-                    <label
-                      htmlFor="tour-companion-name"
-                      className="block text-[11px] font-medium text-[#CBD3C9] mb-1"
-                    >
-                      Companion Name
-                    </label>
-                    <input
-                      id="tour-companion-name"
-                      type="text"
-                      maxLength={20}
-                      value={companionNameDraft}
-                      onChange={(e) => setCompanionNameDraft(e.target.value)}
-                      placeholder="e.g., Pip, Milo, Bramble"
-                      data-testid="tour-companion-name-input"
-                      className="w-full min-h-[38px] rounded-xl border border-[#3C4B42] bg-[#101412] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 pt-1 border-t border-[#26302A]">
-                  <span className="block text-xs font-semibold text-[#EFECE4]">
-                    Display Preference
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
+              {/* Camp Name */}
+              <div className="space-y-2">
+                <label htmlFor="wizard-camp-name" className="block text-xs font-semibold text-neutral-300">
+                  Camp Name
+                </label>
+                <input
+                  id="wizard-camp-name"
+                  data-testid="tour-camp-name-input"
+                  type="text"
+                  value={campNameDraft}
+                  onChange={(e) => setCampNameDraft(e.target.value)}
+                  maxLength={32}
+                  placeholder="e.g., Pine Hollow"
+                  className="w-full min-h-[48px] rounded-2xl border border-transparent bg-[#1E2421] px-4 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {CAMP_NAME_PLACEHOLDERS.map((example) => (
                     <button
+                      key={example}
                       type="button"
-                      aria-pressed={!preferredGrayscale}
-                      data-testid="tour-vibe-color"
-                      onClick={() => {
-                        setPreferredGrayscale(false);
-                        onSetBwPreview(false);
-                      }}
-                      className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border-2 px-3 text-xs font-semibold transition-colors ${
-                        !preferredGrayscale
-                          ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                          : 'border-[#313D36] bg-[#101412] text-[#CBD3C9] hover:border-[#6A786F]'
-                      }`}
+                      onClick={() => setCampNameDraft(example)}
+                      className="rounded-full bg-white/[0.06] px-3 py-1 text-xs text-neutral-300 hover:bg-white/[0.12] hover:text-[#EFECE4] transition-colors touch-manipulation"
                     >
-                      <Sun className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Cozy Color</span>
+                      {example}
                     </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={preferredGrayscale}
-                      data-testid="tour-vibe-bw"
-                      onClick={() => {
-                        setPreferredGrayscale(true);
-                        onSetBwPreview(true);
-                      }}
-                      className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border-2 px-3 text-xs font-semibold transition-colors ${
-                        preferredGrayscale
-                          ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                          : 'border-[#313D36] bg-[#101412] text-[#CBD3C9] hover:border-[#6A786F]'
-                      }`}
-                    >
-                      <Contrast className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>B&amp;W Phone</span>
-                    </button>
-                  </div>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {/* STEP 2: Log Starting Pulse for All 3 Pillars */}
-            {stepIdx === 1 && (
+              {/* Companion Species Picker */}
               <div className="space-y-2.5">
-                <p className="text-[11px] text-[#A8B0A6]">
-                  Tap directly on the spotlighted card above or pick your starting 1–5 pulse below:
-                </p>
-                {PILLARS.map((pillar) => {
-                  const score = todayLog[pillar];
-                  const logged = isValidPillarScore(score);
-                  return (
-                    <div
-                      key={pillar}
-                      className="rounded-xl border border-[#2F3B34] bg-[#101412] p-2.5 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <PillarBadge pillar={pillar} compact />
-                          <span className="text-xs font-semibold text-[#EFECE4]">
-                            {PILLAR_INFO[pillar].label}
+                <span className="block text-xs font-semibold text-neutral-300">
+                  Choose Your Companion
+                </span>
+                <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Companion species">
+                  {COMPANION_SPECIES_OPTIONS.map((opt) => {
+                    const selected = companionSpeciesDraft === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`tour-species-${opt.id}`}
+                        onClick={() => setCompanionSpeciesDraft(opt.id)}
+                        className={`flex items-center gap-3 min-h-[60px] rounded-2xl px-3.5 py-2.5 text-left transition-all touch-manipulation active:scale-[0.98] ${
+                          selected
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'bg-[#161B18] border border-white/[0.06] text-[#EFECE4] hover:bg-[#1E2421]'
+                        }`}
+                      >
+                        <span
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            selected ? 'bg-[#161B18]' : 'bg-[#1E2421]'
+                          }`}
+                        >
+                          <CompanionSpeciesIcon
+                            species={opt.id}
+                            className="w-7 h-7"
+                          />
+                        </span>
+                        <div className="min-w-0">
+                          <span className="block text-sm font-semibold leading-tight">
+                            {opt.label}
+                          </span>
+                          <span
+                            className={`block text-[11px] leading-snug mt-0.5 ${
+                              selected ? 'text-[#111412]/70' : 'text-neutral-400'
+                            }`}
+                          >
+                            {opt.tagline}
                           </span>
                         </div>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#CBD3C9]">
-                          {logged ? (
-                            <>
-                              <Check className="w-3 h-3 text-[#EFECE4]" strokeWidth={3} />
-                              <span>{score}/5</span>
-                            </>
-                          ) : (
-                            <span>Unlogged</span>
-                          )}
-                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Companion Name */}
+              <div className="space-y-2">
+                <label htmlFor="wizard-companion-name" className="block text-xs font-semibold text-neutral-300">
+                  Companion Name
+                </label>
+                <input
+                  id="wizard-companion-name"
+                  data-testid="tour-companion-name-input"
+                  type="text"
+                  value={companionNameDraft}
+                  onChange={(e) => setCompanionNameDraft(e.target.value)}
+                  maxLength={20}
+                  placeholder="e.g., Pip, Milo, or Bramble"
+                  className="w-full min-h-[48px] rounded-2xl border border-transparent bg-[#1E2421] px-4 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
+                />
+              </div>
+
+              {/* Display Style */}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-neutral-300">
+                  Display Style
+                </span>
+                <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Display style">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!preferredGrayscale}
+                    onClick={() => {
+                      setPreferredGrayscale(false);
+                      onSetBwPreview(false);
+                    }}
+                    className={`flex items-center justify-center gap-2 min-h-[48px] rounded-2xl text-sm font-semibold transition-all touch-manipulation ${
+                      !preferredGrayscale
+                        ? 'bg-[#EFECE4] text-[#111412]'
+                        : 'bg-[#161B18] border border-white/[0.06] text-neutral-300 hover:bg-[#1E2421]'
+                    }`}
+                  >
+                    <Sun className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Color</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={preferredGrayscale}
+                    onClick={() => {
+                      setPreferredGrayscale(true);
+                      onSetBwPreview(true);
+                    }}
+                    className={`flex items-center justify-center gap-2 min-h-[48px] rounded-2xl text-sm font-semibold transition-all touch-manipulation ${
+                      preferredGrayscale
+                        ? 'bg-[#EFECE4] text-[#111412]'
+                        : 'bg-[#161B18] border border-white/[0.06] text-neutral-300 hover:bg-[#1E2421]'
+                    }`}
+                  >
+                    <Contrast className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Minimalist B&amp;W</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2 — Log Today's Pulse (Live Sky Preview) */}
+          {stepIdx === 1 && (
+            <div className="space-y-6">
+              <TerrariumCanvas
+                campName={campNameDraft.trim() || profile.campName || undefined}
+                companion={previewCompanion}
+                isToughDay={isToughDay}
+                growth={growth}
+                weather={weather}
+                evolution={evolution}
+                checkInPulse={checkInPulse}
+                compactPreview
+              />
+
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-5">
+                {PILLARS.map((pillarId) => {
+                  const info = PILLAR_INFO[pillarId];
+                  const currentScore = todayLog[pillarId];
+                  return (
+                    <div key={pillarId} className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <PillarBadge pillar={pillarId} compact />
+                          <span className="text-sm font-semibold text-[#EFECE4]">
+                            {info.label}
+                          </span>
+                          <span className="text-xs text-neutral-400">· {info.hint}</span>
+                        </div>
+                        {isValidPillarScore(currentScore) && (
+                          <Check className="w-4 h-4 text-[#EFECE4]" strokeWidth={2.5} aria-hidden="true" />
+                        )}
                       </div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {[1, 2, 3, 4, 5].map((val) => {
-                          const active = score === val;
+
+                      <div
+                        className="grid grid-cols-5 gap-2"
+                        role="group"
+                        aria-label={`${info.label} rating`}
+                      >
+                        {SCORES.map((val) => {
+                          const selected = currentScore === val;
                           return (
                             <button
                               key={val}
                               type="button"
-                              aria-pressed={active}
-                              data-testid={`tour-vital-${pillar}-${val}`}
-                              onClick={() => void onSetPillarScore(pillar, val)}
-                              className={`min-h-[34px] rounded-lg font-mono text-xs font-bold transition-colors ${
-                                active
-                                  ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                                  : 'border border-[#313D36] bg-[#181E1B] text-[#CBD3C9] hover:border-[#EFECE4]'
+                              aria-pressed={selected}
+                              data-testid={`tour-pillar-${pillarId}-${val}`}
+                              onClick={() => void onSetPillarScore(pillarId, val)}
+                              className={`min-h-[46px] rounded-2xl font-mono text-sm tabular-nums transition-all active:scale-95 touch-manipulation ${
+                                selected
+                                  ? 'bg-[#EFECE4] text-[#111412] font-bold'
+                                  : 'bg-[#1E2421] text-neutral-300 font-medium hover:bg-[#27302C] hover:text-[#EFECE4]'
                               }`}
                             >
                               {val}
@@ -1004,468 +827,550 @@ export function OnboardingTour({
                   );
                 })}
               </div>
-            )}
+            </div>
+          )}
 
-            {/* STEP 3: Personalize Daily Habits */}
-            {stepIdx === 2 && (
-              <div className="space-y-3">
-                {/* Live pillar personalization status badges */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2C3630] bg-[#101412] px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    {PILLARS.map((p) => {
-                      const done = !step3Validation.missingPillars.includes(p);
-                      return (
-                        <span
-                          key={p}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                            done
-                              ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                              : 'border-dashed border-[#4B5850] text-[#A8B0A6]'
+          {/* STEP 3 — Make Your Daily Habits Yours */}
+          {stepIdx === 2 && (
+            <div className="space-y-5">
+              {/* Pillar Progress Strip */}
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#161B18] border border-white/[0.06] px-4 py-3">
+                <span className="font-mono text-xs tabular-nums text-neutral-300">
+                  {step3Validation.activeCount} active (3–7 ideal)
+                </span>
+                <div className="flex items-center gap-2">
+                  {PILLARS.map((p) => {
+                    const done = !step3Validation.missingPillars.includes(p);
+                    return (
+                      <span
+                        key={p}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                          done
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'bg-[#1E2421] text-neutral-400'
+                        }`}
+                      >
+                        {done && <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />}
+                        <span>{PILLAR_INFO[p].letter}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Habits Grouped by P / M / S */}
+              {PILLARS.map((pillarId) => {
+                const info = PILLAR_INFO[pillarId];
+                const group = habitDrafts.filter((h) => h.pillar === pillarId);
+                return (
+                  <section
+                    key={pillarId}
+                    className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <PillarBadge pillar={pillarId} compact />
+                        <h2 className="text-sm font-semibold text-[#EFECE4]">{info.label}</h2>
+                      </div>
+                      <span className="text-xs text-neutral-400">
+                        {!step3Validation.missingPillars.includes(pillarId)
+                          ? 'Personalized ✓'
+                          : 'Edit or confirm 1'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {group.map((draft) => (
+                        <div
+                          key={draft.id}
+                          className={`flex items-center gap-2 rounded-2xl p-2 transition-colors ${
+                            draft.active ? 'bg-[#1E2421]' : 'bg-[#131715] opacity-55'
                           }`}
                         >
-                          {done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                          <span>{PILLAR_INFO[p].letter}</span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <span className="font-mono text-[10px] tabular-nums text-[#CBD3C9]">
-                    {step3Validation.customizedCount}/3+ edited · {step3Validation.activeCount}{' '}
-                    active
+                          <input
+                            type="text"
+                            value={draft.label}
+                            onChange={(e) =>
+                              updateHabitDraft(draft.id, {
+                                label: e.target.value,
+                                customized: true,
+                                active: true,
+                              })
+                            }
+                            aria-label={`${info.label} habit title`}
+                            maxLength={60}
+                            className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-transparent px-2.5 text-base sm:text-sm text-[#EFECE4] placeholder:text-neutral-500 focus:bg-[#161B18] focus:outline-none"
+                          />
+
+                          {!draft.customized && draft.active && (
+                            <button
+                              type="button"
+                              onClick={() => updateHabitDraft(draft.id, { customized: true })}
+                              className="min-h-[34px] px-2.5 rounded-full bg-white/[0.08] text-xs font-medium text-[#EFECE4] hover:bg-[#EFECE4] hover:text-[#111412] transition-colors whitespace-nowrap shrink-0 touch-manipulation"
+                            >
+                              Keep
+                            </button>
+                          )}
+
+                          {draft.customized && draft.active && (
+                            <span
+                              aria-label="Personalized"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFECE4] text-[#111412]"
+                            >
+                              <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateHabitDraft(draft.id, { active: !draft.active })
+                            }
+                            aria-label={
+                              draft.active ? `Hide ${draft.label}` : `Restore ${draft.label}`
+                            }
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.08] hover:text-[#EFECE4] touch-manipulation"
+                          >
+                            {draft.active ? (
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                              <Plus className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+
+              {/* Add Custom Habit Form */}
+              <form
+                onSubmit={handleAddDraftHabit}
+                className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-4 space-y-3"
+              >
+                <span className="block text-xs font-semibold text-neutral-300">
+                  Add a Custom Habit
+                </span>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newHabitLabel}
+                    onChange={(e) => setNewHabitLabel(e.target.value)}
+                    placeholder="e.g., 20-min outdoor walk"
+                    maxLength={60}
+                    className="flex-1 min-h-[44px] rounded-2xl border border-transparent bg-[#1E2421] px-3.5 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-4 rounded-2xl bg-[#EFECE4] text-xs font-semibold text-[#111412] hover:bg-[#FAF7F0] whitespace-nowrap touch-manipulation"
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {PILLARS.map((p) => {
+                    const selected = newHabitPillar === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setNewHabitPillar(p)}
+                        className={`min-h-[36px] rounded-full text-xs font-semibold transition-colors touch-manipulation ${
+                          selected
+                            ? 'bg-[#EFECE4] text-[#111412]'
+                            : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
+                        }`}
+                      >
+                        {PILLAR_INFO[p].letter} · {PILLAR_INFO[p].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* STEP 4 — Personalize Context Chips & Day 1 Intention */}
+          {stepIdx === 3 && (
+            <div className="space-y-6">
+              {/* Custom Chips Creator */}
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="text-[15px] font-semibold text-[#EFECE4]">
+                    Your Context Chips
+                  </h2>
+                  <span className="font-mono text-xs tabular-nums text-neutral-400">
+                    {customChipsPrefs.customChips.length}/2 custom added
                   </span>
                 </div>
 
-                {/* Editable Habit Rows */}
-                <div className="space-y-2">
-                  {habitDrafts
-                    .filter((h) => h.active)
-                    .map((habit) => (
-                      <div
-                        key={habit.id}
-                        className={`flex items-center gap-2 rounded-xl border p-2 ${
-                          habit.customized
-                            ? 'border-2 border-[#EFECE4] bg-[#1A211D]'
-                            : 'border-[#2E3A33] bg-[#101412]'
-                        }`}
+                {/* Inline Custom Chip Creator */}
+                <form onSubmit={handleAddCustomChip} className="flex gap-2">
+                  <input
+                    type="text"
+                    data-testid="tour-custom-chip-input"
+                    value={newChipInput}
+                    onChange={(e) => setNewChipInput(e.target.value)}
+                    placeholder="e.g., coffee-late, deep-talk, gym"
+                    maxLength={24}
+                    className="flex-1 min-h-[46px] rounded-2xl border border-transparent bg-[#1E2421] px-3.5 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="tour-add-chip-btn"
+                    className="min-h-[46px] px-4 rounded-2xl bg-[#EFECE4] text-sm font-semibold text-[#111412] hover:bg-[#FAF7F0] whitespace-nowrap touch-manipulation"
+                  >
+                    Add
+                  </button>
+                </form>
+
+                {/* Custom Chips List */}
+                {customChipsPrefs.customChips.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {customChipsPrefs.customChips.map((chip) => (
+                      <span
+                        key={chip}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#EFECE4] pl-3 pr-2 py-1.5 text-sm font-semibold text-[#111412]"
                       >
-                        <PillarBadge pillar={habit.pillar} compact />
-                        <input
-                          type="text"
-                          value={habit.label}
-                          maxLength={42}
-                          aria-label={`Customize ${habit.pillar} habit`}
-                          data-testid={`tour-habit-input-${habit.id}`}
-                          onChange={(e) =>
-                            updateHabitDraft(habit.id, {
-                              label: e.target.value,
-                              customized: true,
-                            })
-                          }
-                          className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[#EFECE4] focus:outline-none"
-                        />
-                        {habit.customized ? (
-                          <span
-                            aria-label="Personalized"
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#EFECE4] text-[#131715]"
-                          >
-                            <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => updateHabitDraft(habit.id, { customized: true })}
-                            aria-label={`Confirm ${habit.label}`}
-                            data-testid={`tour-habit-confirm-${habit.id}`}
-                            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#3B4B42] px-2 text-[10px] font-medium text-[#CBD3C9] hover:border-[#EFECE4] hover:text-[#EFECE4] shrink-0"
-                          >
-                            <Pencil className="w-2.5 h-2.5" aria-hidden="true" />
-                            <span>Keep</span>
-                          </button>
-                        )}
+                        <span>{chip}</span>
                         <button
                           type="button"
-                          onClick={() => updateHabitDraft(habit.id, { active: false })}
-                          aria-label={`Remove ${habit.label}`}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#2F3B34] text-[#8E988E] hover:border-[#EFECE4] hover:text-[#EFECE4]"
+                          onClick={() => handleRemoveCustomChip(chip)}
+                          aria-label={`Remove custom chip ${chip}`}
+                          className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-black/10 touch-manipulation"
                         >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
-                      </div>
+                      </span>
                     ))}
-                </div>
-
-                {/* Add New Custom Habit */}
-                {step3Validation.activeCount < 7 && (
-                  <form onSubmit={handleAddDraftHabit} className="flex gap-1.5 pt-1">
-                    <select
-                      aria-label="New habit pillar"
-                      value={newHabitPillar}
-                      onChange={(e) => setNewHabitPillar(e.target.value as Pillar)}
-                      className="min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2 font-mono text-xs text-[#EFECE4]"
-                    >
-                      <option value="physical">P</option>
-                      <option value="mental">M</option>
-                      <option value="spiritual">S</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={newHabitLabel}
-                      onChange={(e) => setNewHabitLabel(e.target.value)}
-                      maxLength={42}
-                      placeholder="Add your own habit..."
-                      data-testid="tour-add-habit-input"
-                      className="min-w-0 flex-1 min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2.5 text-xs text-[#EFECE4] placeholder:text-[#737E75]"
-                    />
-                    <button
-                      type="submit"
-                      data-testid="tour-add-habit-btn"
-                      className="min-h-[36px] rounded-lg border border-[#EFECE4] bg-[#EFECE4] px-2.5 text-xs font-semibold text-[#131715]"
-                    >
-                      Add
-                    </button>
-                  </form>
-                )}
-              </div>
-            )}
-
-            {/* STEP 4: Custom Context Chips + Day 1 Intention */}
-            {stepIdx === 3 && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#EFECE4]">
-                      Toggle Starter Chips (tap to hide unused)
-                    </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                )}
+
+                {/* Starter Chips Selector */}
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <span className="block text-xs text-neutral-400">
+                    Starter chips (tap to hide ones you don&apos;t need):
+                  </span>
+                  <div className="flex flex-wrap gap-2">
                     {STARTER_CONTEXT_CHIPS.map((chip) => {
-                      const kept = !customChipsPrefs.hiddenStarterChips.includes(chip);
+                      const active = !customChipsPrefs.hiddenStarterChips.includes(chip);
                       return (
                         <button
                           key={chip}
                           type="button"
-                          aria-pressed={kept}
-                          data-testid={`tour-starter-chip-${chip}`}
+                          aria-pressed={active}
                           onClick={() => handleToggleStarterChip(chip)}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                            kept
-                              ? 'border border-[#EFECE4] bg-[#1F2722] text-[#EFECE4]'
-                              : 'border border-dashed border-[#344038] bg-[#101412] text-[#727D75] line-through'
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-colors touch-manipulation ${
+                            active
+                              ? 'bg-[#1E2421] text-[#EFECE4] font-medium'
+                              : 'bg-transparent text-neutral-500 line-through opacity-60 hover:opacity-100'
                           }`}
                         >
-                          {kept && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
                           <span>{chip}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
-
-                {/* Create at least 2 custom chips */}
-                <div className="space-y-1.5 pt-1 border-t border-[#26302A]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#EFECE4]">
-                      Your Custom Context Chips (min 2)
-                    </span>
-                    <span className="font-mono text-[10px] tabular-nums text-[#CBD3C9]">
-                      {customChipsPrefs.customChips.length}/2+
-                    </span>
-                  </div>
-
-                  {customChipsPrefs.customChips.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {customChipsPrefs.customChips.map((chip) => (
-                        <span
-                          key={chip}
-                          className="inline-flex items-center gap-1 rounded-lg border-2 border-[#EFECE4] bg-[#EFECE4] px-2.5 py-1 text-[11px] font-bold text-[#131715]"
-                        >
-                          <span>{chip}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveCustomChip(chip)}
-                            aria-label={`Remove custom chip ${chip}`}
-                            className="ml-0.5 rounded hover:bg-[#131715]/15"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleAddCustomChip} className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={newChipInput}
-                      onChange={(e) => setNewChipInput(e.target.value)}
-                      maxLength={24}
-                      placeholder="e.g., morning-sun, deep-read"
-                      data-testid="tour-custom-chip-input"
-                      className="min-w-0 flex-1 min-h-[38px] rounded-xl border border-[#35433B] bg-[#101412] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75]"
-                    />
-                    <button
-                      type="submit"
-                      data-testid="tour-add-custom-chip-btn"
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#EFECE4] bg-[#EFECE4] px-3 text-xs font-semibold text-[#131715]"
-                    >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Add</span>
-                    </button>
-                  </form>
-                </div>
-
-                {/* Day 1 Intention */}
-                <div className="space-y-1.5 pt-1 border-t border-[#26302A]">
-                  <label
-                    htmlFor="tour-day1-intention"
-                    className="block text-xs font-semibold text-[#EFECE4]"
-                  >
-                    Day 1 Intention (saved to today&apos;s journal)
-                  </label>
-                  <input
-                    id="tour-day1-intention"
-                    type="text"
-                    value={intentionDraft}
-                    onChange={(e) => setIntentionDraft(e.target.value)}
-                    placeholder="e.g., Protect morning clarity before checking messages"
-                    data-testid="tour-intention-input"
-                    className="w-full min-h-[40px] rounded-xl border border-[#35433B] bg-[#101412] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
-                  />
-                </div>
               </div>
-            )}
 
-            {/* STEP 5: First Monthly 1% Goal + Spark Pool */}
-            {stepIdx === 4 && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="tour-goal-title"
-                    className="block text-xs font-semibold text-[#EFECE4]"
-                  >
-                    First Monthly 1% Goal
+              {/* Day 1 Intention Auto-Growing Textarea */}
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-2.5">
+                <label
+                  htmlFor="wizard-day1-intention"
+                  className="block text-[15px] font-semibold text-[#EFECE4]"
+                >
+                  Day 1 Intention
+                </label>
+                <p className="text-xs text-neutral-400">
+                  Saved as your first journal win to anchor this season.
+                </p>
+                <textarea
+                  ref={intentionRef}
+                  id="wizard-day1-intention"
+                  data-testid="tour-intention-input"
+                  rows={2}
+                  value={intentionDraft}
+                  onChange={(e) => setIntentionDraft(e.target.value)}
+                  placeholder="e.g., Protect calm mornings and leave my phone outside the bedroom."
+                  className="w-full rounded-2xl border border-transparent bg-[#1E2421] px-4 py-3 text-base leading-relaxed text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none resize-none overflow-hidden"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* STEP 5 — Set Your First Monthly Goal & Sparks */}
+          {stepIdx === 4 && (
+            <div className="space-y-5">
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-5">
+                {/* Goal Title */}
+                <div className="space-y-2">
+                  <label htmlFor="wizard-goal-title" className="block text-xs font-semibold text-neutral-300">
+                    Monthly Goal Title
                   </label>
                   <input
-                    id="tour-goal-title"
+                    id="wizard-goal-title"
+                    data-testid="tour-goal-title-input"
                     type="text"
-                    maxLength={54}
                     value={goalTitle}
                     onChange={(e) => setGoalTitle(e.target.value)}
-                    placeholder="e.g., Strength Sessions or Daily Reading"
-                    data-testid="tour-goal-title-input"
-                    className="w-full min-h-[40px] rounded-xl border border-[#35433B] bg-[#101412] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
+                    maxLength={64}
+                    placeholder="e.g., Protect 10:30 PM wind-down"
+                    className="w-full min-h-[48px] rounded-2xl border border-transparent bg-[#1E2421] px-4 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <span className="block text-[11px] font-medium text-[#A8B0A6]">Pillar</span>
-                    <div className="grid grid-cols-3 gap-1">
-                      {PILLARS.map((p) => {
-                        const active = goalPillar === p;
-                        return (
-                          <button
-                            key={p}
-                            type="button"
-                            aria-pressed={active}
-                            data-testid={`tour-goal-pillar-${p}`}
-                            onClick={() => setGoalPillar(p)}
-                            className={`min-h-[36px] rounded-lg font-mono text-xs font-bold transition-colors ${
-                              active
-                                ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                                : 'border border-[#313D36] bg-[#101412] text-[#CBD3C9]'
-                            }`}
-                          >
-                            {PILLAR_INFO[p].letter}
-                          </button>
-                        );
-                      })}
-                    </div>
+                {/* Pillar Picker */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-neutral-300">Pillar</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {PILLARS.map((p) => {
+                      const info = PILLAR_INFO[p];
+                      const selected = goalPillar === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setGoalPillar(p)}
+                          className={`min-h-[44px] rounded-2xl text-xs font-semibold transition-colors touch-manipulation ${
+                            selected
+                              ? 'bg-[#EFECE4] text-[#111412]'
+                              : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
+                          }`}
+                        >
+                          {info.letter} · {info.label}
+                        </button>
+                      );
+                    })}
                   </div>
-
-                  <label className="space-y-1">
-                    <span className="block text-[11px] font-medium text-[#A8B0A6]">
-                      Monthly Target Reps
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={goalTargetReps}
-                      onChange={(e) =>
-                        setGoalTargetReps(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                      }
-                      data-testid="tour-goal-reps-input"
-                      className="w-full min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2.5 font-mono text-xs tabular-nums text-[#EFECE4]"
-                    />
-                  </label>
                 </div>
 
-                {/* At least 2 custom 2-minute Sparks */}
-                <div className="space-y-1.5 pt-1 border-t border-[#26302A]">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#EFECE4]">
-                      <Flame className="w-3.5 h-3.5 text-[#EFECE4]" aria-hidden="true" />
-                      <span>2-Minute Spark Actions (min 2)</span>
-                    </span>
-                    {sparkInputs.length < 4 && (
-                      <button
-                        type="button"
-                        onClick={() => setSparkInputs((prev) => [...prev, ''])}
-                        className="font-mono text-[10px] text-[#CBD3C9] underline underline-offset-2 hover:text-[#EFECE4]"
-                      >
-                        + Add Spark
-                      </button>
-                    )}
+                {/* Target Days Stepper */}
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#1E2421] px-4 py-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#EFECE4]">Target Days</p>
+                    <p className="text-xs text-neutral-400">Flexible monthly cadence (1–31)</p>
                   </div>
-                  <div className="space-y-1.5">
-                    {sparkInputs.map((spark, idx) => (
-                      <input
-                        key={idx}
-                        type="text"
-                        maxLength={80}
-                        value={spark}
-                        onChange={(e) => handleUpdateSpark(idx, e.target.value)}
-                        placeholder={
-                          idx === 0
-                            ? 'Spark 1: e.g., Put on shoes and step outside'
-                            : 'Spark 2: e.g., Open book and read 1 page'
-                        }
-                        aria-label={`Spark action ${idx + 1}`}
-                        data-testid={`tour-spark-input-${idx}`}
-                        className="w-full min-h-[38px] rounded-xl border border-[#35433B] bg-[#101412] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
-                      />
-                    ))}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGoalTargetReps((r) => Math.max(1, r - 1))}
+                      disabled={goalTargetReps <= 1}
+                      aria-label="Decrease target days"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#161B18] text-[#EFECE4] disabled:opacity-35 hover:bg-white/[0.12] touch-manipulation"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-8 text-center font-mono text-base font-semibold tabular-nums text-[#EFECE4]">
+                      {goalTargetReps}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGoalTargetReps((r) => Math.min(31, r + 1))}
+                      disabled={goalTargetReps >= 31}
+                      aria-label="Increase target days"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#161B18] text-[#EFECE4] disabled:opacity-35 hover:bg-white/[0.12] touch-manipulation"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* STEP 6: Cutoffs + Tone + Data Lab Intro */}
-            {stepIdx === 5 && (
-              <div className="space-y-3">
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="space-y-1">
-                    <span className="block font-mono text-[10px] text-[#A8B0A6]">Check-In</span>
+              {/* 2-Minute Spark Actions */}
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-3.5">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-[#EFECE4]">
+                    2-Minute Starter Sparks
+                  </h2>
+                  <p className="mt-0.5 text-xs text-neutral-400">
+                    Add 2 tiny entry moves for when you feel frozen or tired.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {sparkInputs.map((spark, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      data-testid={`tour-spark-input-${idx}`}
+                      value={spark}
+                      onChange={(e) => handleUpdateSpark(idx, e.target.value)}
+                      maxLength={80}
+                      placeholder={
+                        idx === 0
+                          ? 'Spark 1: e.g., Plug phone in across the room'
+                          : 'Spark 2: e.g., Put on shoes and step outside for 2 min'
+                      }
+                      className="w-full min-h-[46px] rounded-2xl border border-transparent bg-[#1E2421] px-4 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
+                    />
+                  ))}
+                </div>
+
+                {sparkInputs.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setSparkInputs((prev) => [...prev, ''])}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300 hover:text-[#EFECE4] touch-manipulation"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add another spark</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6 — Protect Your Evenings & Enter Camp */}
+          {stepIdx === 5 && (
+            <div className="space-y-5">
+              <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Moon className="w-4 h-4 text-[#EFECE4]" aria-hidden="true" />
+                  <h2 className="text-[15px] font-semibold text-[#EFECE4]">
+                    Daily &amp; Evening Cadence
+                  </h2>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#1E2421] px-4 py-3">
+                    <div>
+                      <span className="block text-sm font-medium text-[#EFECE4]">Daily Check-In</span>
+                      <span className="block text-xs text-neutral-400">15-second morning pulse</span>
+                    </div>
                     <input
                       type="time"
                       value={morningTime}
                       onChange={(e) => setMorningTime(e.target.value)}
-                      data-testid="tour-time-checkin"
-                      className="w-full min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2 font-mono text-xs text-[#EFECE4]"
+                      className="min-h-[40px] rounded-xl bg-[#161B18] px-3 font-mono text-base text-[#EFECE4] focus:outline-none focus:ring-2 focus:ring-[#EFECE4]"
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="block font-mono text-[10px] text-[#A8B0A6]">Phone Off</span>
+
+                  <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#1E2421] px-4 py-3">
+                    <div>
+                      <span className="block text-sm font-medium text-[#EFECE4]">Get-Off-Phone Cutoff</span>
+                      <span className="block text-xs text-neutral-400">Calm 10-second screen curtain</span>
+                    </div>
                     <input
                       type="time"
                       value={phoneOffTime}
                       onChange={(e) => setPhoneOffTime(e.target.value)}
-                      data-testid="tour-time-phoneoff"
-                      className="w-full min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2 font-mono text-xs text-[#EFECE4]"
+                      className="min-h-[40px] rounded-xl bg-[#161B18] px-3 font-mono text-base text-[#EFECE4] focus:outline-none focus:ring-2 focus:ring-[#EFECE4]"
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="block font-mono text-[10px] text-[#A8B0A6]">Sleep Anchor</span>
+
+                  <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#1E2421] px-4 py-3">
+                    <div>
+                      <span className="block text-sm font-medium text-[#EFECE4]">Sleep Wind-Down</span>
+                      <span className="block text-xs text-neutral-400">Restful lights-out cue</span>
+                    </div>
                     <input
                       type="time"
                       value={sleepTime}
                       onChange={(e) => setSleepTime(e.target.value)}
-                      data-testid="tour-time-sleep"
-                      className="w-full min-h-[36px] rounded-lg border border-[#35433B] bg-[#101412] px-2 font-mono text-xs text-[#EFECE4]"
+                      className="min-h-[40px] rounded-xl bg-[#161B18] px-3 font-mono text-base text-[#EFECE4] focus:outline-none focus:ring-2 focus:ring-[#EFECE4]"
                     />
                   </label>
                 </div>
 
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-[#EFECE4]">Nudge Tone</span>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#2D3831] bg-[#101412] p-1">
-                    {TONE_OPTIONS.map((opt) => {
-                      const active = toneDraft === opt.id;
+                {/* Nudge Tone */}
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <span className="block text-xs font-semibold text-neutral-300">Nudge Tone</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {TONE_OPTIONS.map((t) => {
+                      const selected = toneDraft === t.id;
                       return (
                         <button
-                          key={opt.id}
+                          key={t.id}
                           type="button"
-                          aria-pressed={active}
-                          data-testid={`tour-tone-${opt.id}`}
-                          onClick={() => setToneDraft(opt.id)}
-                          className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-                            active
-                              ? 'bg-[#EFECE4] text-[#131715]'
-                              : 'text-[#A8B0A6] hover:text-[#EFECE4]'
+                          onClick={() => setToneDraft(t.id)}
+                          className={`rounded-2xl px-2.5 py-2.5 text-center transition-colors touch-manipulation ${
+                            selected
+                              ? 'bg-[#EFECE4] text-[#111412]'
+                              : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
                           }`}
                         >
-                          {opt.label}
+                          <span className="block text-xs font-semibold">{t.label}</span>
+                          <span
+                            className={`block text-[10px] mt-0.5 ${
+                              selected ? 'text-[#111412]/70' : 'text-neutral-400'
+                            }`}
+                          >
+                            {t.desc}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
-
-                <div className="flex items-start gap-2 rounded-xl border border-[#2E3A33] bg-[#101412] px-3 py-2.5 text-[11px] leading-relaxed text-[#CBD3C9]">
-                  <Compass className="w-4 h-4 text-[#EFECE4] shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>
-                    Tap the top-right <strong>Bell</strong> anytime for{' '}
-                    <code className="font-mono text-[#EFECE4]">.ics</code> calendar alarms, or
-                    activate the <strong>Data Lab</strong> above whenever you want deep charts or
-                    experiments.
-                  </span>
-                </div>
               </div>
-            )}
-          </div>
 
-          {/* Sticky Footer: Lock Hint + Back / Next (or Finish) */}
-          <div className="shrink-0 border-t border-[#2A352E] bg-[#181E1B] px-4 py-3 space-y-2">
-            {lockReason && (
-              <p
-                role="status"
-                data-testid="tour-lock-reason"
-                className="text-[11px] font-medium text-[#CBD3C9]"
-              >
-                {lockReason}
-              </p>
-            )}
+              {/* Quiet Lab Preview Card */}
+              <div className="rounded-3xl border border-white/[0.07] bg-[#141820] p-5 space-y-2">
+                <div className="flex items-center gap-2 text-[#F1F5F9]">
+                  <FlaskConical className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold tracking-tight">
+                    How the Quiet Lab Works
+                  </h3>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  The Lab stays calmly in Standby while you build your first 7 days of check-ins.
+                  Once calibrated, it surfaces your strongest habit lifts, next-day lag patterns,
+                  and personal N-of-1 experiments—100% offline on this device.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
 
-            <div className="flex items-center gap-2">
-              {stepIdx > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                  data-testid="tour-back-btn"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#3B4A41] bg-[#131715] px-3.5 text-xs font-semibold text-[#EFECE4] hover:border-[#EFECE4]"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Back</span>
-                </button>
-              )}
+        {/* Sticky Bottom Action Bar */}
+        <footer className="shrink-0 border-t border-white/[0.06] bg-[#0E1110] px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2.5">
+          {!canProceed && lockReason && (
+            <p
+              role="status"
+              data-testid="tour-lock-reason"
+              className="text-center text-xs leading-snug text-neutral-400"
+            >
+              {lockReason}
+            </p>
+          )}
 
+          <div className="flex items-center gap-2.5">
+            {stepIdx > 0 && (
               <button
                 type="button"
-                disabled={!canProceed || savingStep}
-                onClick={() => void handleNextOrFinish()}
-                data-testid={stepIdx === 5 ? 'tour-finish-btn' : 'tour-next-btn'}
-                className={`flex-1 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-xs font-bold transition-all ${
-                  canProceed
-                    ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715] hover:bg-white active:scale-[0.99]'
-                    : 'border-[#313D36] bg-[#111513] text-[#7A867D] cursor-not-allowed'
-                }`}
+                onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                data-testid="tour-back-btn"
+                className="inline-flex min-h-[50px] items-center justify-center gap-1.5 rounded-2xl bg-[#1E2421] px-4 text-sm font-semibold text-[#EFECE4] hover:bg-[#27302C] active:scale-[0.98] transition-all shrink-0 touch-manipulation"
               >
-                {stepIdx === 5 ? (
-                  <>
-                    <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Finish Setup &amp; Enter My Camp</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Next Step</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  </>
-                )}
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Back</span>
               </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              disabled={!canProceed || savingStep}
+              onClick={() => void handleNextOrFinish()}
+              data-testid="tour-next-btn"
+              className={`flex-1 inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-5 text-sm font-semibold transition-all touch-manipulation ${
+                canProceed && !savingStep
+                  ? 'bg-[#EFECE4] text-[#111412] hover:bg-[#FAF7F0] active:scale-[0.99]'
+                  : 'bg-[#1E2421] text-neutral-500 cursor-not-allowed'
+              }`}
+            >
+              <span>
+                {savingStep
+                  ? 'Saving...'
+                  : stepIdx === 5
+                    ? 'Enter My Camp'
+                    : 'Continue'}
+              </span>
+              {!savingStep && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+            </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

@@ -57,14 +57,14 @@ export function PillarBadge({ pillar, showLabel = false, compact = false }: Pill
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-lg border border-[#323E37] bg-[#141916] font-mono ${
-        compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs'
+      className={`inline-flex items-center gap-1 rounded-full bg-white/[0.06] font-mono ${
+        compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
       } whitespace-nowrap shrink-0`}
     >
-      <Icon className={`w-3.5 h-3.5 shrink-0 ${info.colorText}`} aria-hidden="true" />
+      <Icon className={`w-3 h-3 shrink-0 ${info.colorText}`} aria-hidden="true" />
       <span className="font-semibold text-[#EFECE4]">{info.letter}</span>
       {showLabel && (
-        <span className="font-sans font-medium text-[#B8C0B6]">{info.label}</span>
+        <span className="font-sans font-medium text-neutral-300">{info.label}</span>
       )}
     </span>
   );

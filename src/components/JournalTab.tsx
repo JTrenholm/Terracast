@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus } from 'lucide-react';
 import {
   getVisibleContextChips,
@@ -25,6 +25,43 @@ interface JournalTabProps {
 }
 
 type EditorMode = 'pulse' | 'open';
+
+interface AutoGrowTextareaProps {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  rows?: number;
+}
+
+function AutoGrowTextarea({
+  id,
+  value,
+  onChange,
+  placeholder,
+  rows = 2,
+}: AutoGrowTextareaProps) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      rows={rows}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className="w-full rounded-2xl border border-transparent bg-[#1E2421] px-3.5 py-2.5 text-base leading-relaxed text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none resize-none overflow-hidden transition-colors"
+    />
+  );
+}
 
 export function JournalTab({
   selectedDate,
@@ -165,28 +202,28 @@ export function JournalTab({
   }, [allLogs, allJournals]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Editor Card */}
       <section
         aria-label="Daily journal editor"
         data-tour="journal-editor"
-        className="rounded-2xl border border-[#2C3630] bg-[#1B211E] p-4 space-y-4"
+        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div
             role="tablist"
             aria-label="Journal editor mode"
-            className="inline-flex items-center gap-1 rounded-xl bg-[#131715] p-1 border border-[#2E3A33]"
+            className="inline-flex items-center gap-1 rounded-2xl bg-[#1E2421] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'pulse'}
               onClick={() => setMode('pulse')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs transition-colors whitespace-nowrap ${
+              className={`min-h-[34px] px-3 rounded-xl text-xs transition-colors whitespace-nowrap touch-manipulation ${
                 mode === 'pulse'
-                  ? 'bg-[#EFECE4] text-[#131715] font-semibold'
-                  : 'text-[#A8B0A6] hover:text-[#EFECE4] font-medium'
+                  ? 'bg-[#EFECE4] text-[#111412] font-semibold'
+                  : 'text-neutral-400 hover:text-[#EFECE4] font-medium'
               }`}
             >
               Quick Pulse
@@ -196,10 +233,10 @@ export function JournalTab({
               role="tab"
               aria-selected={mode === 'open'}
               onClick={() => setMode('open')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs transition-colors whitespace-nowrap ${
+              className={`min-h-[34px] px-3 rounded-xl text-xs transition-colors whitespace-nowrap touch-manipulation ${
                 mode === 'open'
-                  ? 'bg-[#EFECE4] text-[#131715] font-semibold'
-                  : 'text-[#A8B0A6] hover:text-[#EFECE4] font-medium'
+                  ? 'bg-[#EFECE4] text-[#111412] font-semibold'
+                  : 'text-neutral-400 hover:text-[#EFECE4] font-medium'
               }`}
             >
               Open Journal
@@ -209,13 +246,13 @@ export function JournalTab({
           <span
             data-testid="journal-save-status"
             aria-live="polite"
-            className="inline-flex items-center gap-1 text-[11px] text-[#A8B0A6] whitespace-nowrap"
+            className="inline-flex items-center gap-1 text-xs text-neutral-400 whitespace-nowrap"
           >
             {saveState === 'saving' && 'Saving...'}
             {saveState === 'saved' && (
               <>
                 <Check className="w-3 h-3 text-[#EFECE4]" aria-hidden="true" />
-                <span>Saved locally</span>
+                <span>Saved</span>
               </>
             )}
             {saveState === 'idle' && 'Local only'}
@@ -223,55 +260,49 @@ export function JournalTab({
         </div>
 
         {mode === 'pulse' ? (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             <div>
               <label
                 htmlFor="journal-win"
-                className="block text-xs font-semibold text-[#EFECE4] mb-1.5"
+                className="block text-xs font-semibold text-neutral-300 mb-1.5"
               >
                 One Win
               </label>
-              <input
+              <AutoGrowTextarea
                 id="journal-win"
-                type="text"
                 value={draft.win}
-                onChange={(e) => updateField('win', e.target.value)}
+                onChange={(val) => updateField('win', val)}
                 placeholder="Something worth keeping from today..."
-                className="w-full min-h-[44px] rounded-xl border border-[#313D36] bg-[#131715] px-3.5 text-sm text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none transition-colors"
               />
             </div>
 
             <div>
               <label
                 htmlFor="journal-leak"
-                className="block text-xs font-semibold text-[#EFECE4] mb-1.5"
+                className="block text-xs font-semibold text-neutral-300 mb-1.5"
               >
                 Leak
               </label>
-              <input
+              <AutoGrowTextarea
                 id="journal-leak"
-                type="text"
                 value={draft.leak}
-                onChange={(e) => updateField('leak', e.target.value)}
+                onChange={(val) => updateField('leak', val)}
                 placeholder="Where did energy or attention slip?"
-                className="w-full min-h-[44px] rounded-xl border border-[#313D36] bg-[#131715] px-3.5 text-sm text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none transition-colors"
               />
             </div>
 
             <div>
               <label
                 htmlFor="journal-lever"
-                className="block text-xs font-semibold text-[#EFECE4] mb-1.5"
+                className="block text-xs font-semibold text-neutral-300 mb-1.5"
               >
                 Lever
               </label>
-              <input
+              <AutoGrowTextarea
                 id="journal-lever"
-                type="text"
                 value={draft.lever}
-                onChange={(e) => updateField('lever', e.target.value)}
+                onChange={(val) => updateField('lever', val)}
                 placeholder="One small adjustment for tomorrow..."
-                className="w-full min-h-[44px] rounded-xl border border-[#313D36] bg-[#131715] px-3.5 text-sm text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none transition-colors"
               />
             </div>
           </div>
@@ -286,7 +317,7 @@ export function JournalTab({
               value={draft.freeText}
               onChange={(e) => updateField('freeText', e.target.value)}
               placeholder="Write freely — thoughts, textures of the day, quiet observations..."
-              className="w-full rounded-xl border border-[#313D36] bg-[#131715] p-3.5 text-sm leading-relaxed text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none resize-y transition-colors"
+              className="w-full rounded-2xl border border-transparent bg-[#1E2421] p-3.5 text-base leading-relaxed text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none resize-y transition-colors"
             />
           </div>
         )}
@@ -295,20 +326,17 @@ export function JournalTab({
       {/* 1-Tap Context Chips Card */}
       <section
         aria-label="Context tags"
-        className="rounded-2xl border border-[#2C3630] bg-[#1B211E] p-4 space-y-3"
+        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-3.5"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#EFECE4] tracking-tight">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight">
             Context Chips
           </h2>
-          <button
-            type="button"
-            onClick={() => setShowCustomTagForm((prev) => !prev)}
-            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg border border-[#313D36] text-xs font-medium text-[#CBD3C9] hover:bg-[#242E28] hover:text-[#EFECE4] transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Custom chip</span>
-          </button>
+          {currentLog.contextTags.length > 0 && (
+            <span className="font-mono text-xs tabular-nums text-neutral-400">
+              {currentLog.contextTags.length} selected
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -320,17 +348,31 @@ export function JournalTab({
                 type="button"
                 aria-pressed={active}
                 onClick={() => void onToggleContextTag(tag)}
-                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl text-xs transition-all duration-150 active:scale-95 whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-all duration-150 active:scale-95 whitespace-nowrap touch-manipulation ${
                   active
-                    ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715] font-semibold'
-                    : 'border border-[#313D36] bg-[#141916] text-[#B8C0B6] font-medium hover:border-[#4D5E54] hover:text-[#EFECE4]'
+                    ? 'bg-[#EFECE4] text-[#111412] font-semibold'
+                    : 'bg-[#1E2421] text-neutral-300 font-medium hover:bg-[#262E2A] hover:text-[#EFECE4]'
                 }`}
               >
-                {active && <Check className="w-3 h-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                {active && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} aria-hidden="true" />}
                 <span>{tag}</span>
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setShowCustomTagForm((prev) => !prev)}
+            aria-expanded={showCustomTagForm}
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap touch-manipulation ${
+              showCustomTagForm
+                ? 'bg-white/[0.14] text-[#EFECE4]'
+                : 'bg-white/[0.06] text-neutral-300 hover:bg-white/[0.12] hover:text-[#EFECE4]'
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Add</span>
+          </button>
         </div>
 
         {showCustomTagForm && (
@@ -342,12 +384,12 @@ export function JournalTab({
               placeholder="e.g., morning-walk"
               aria-label="Custom context tag"
               maxLength={24}
-              className="flex-1 min-h-[42px] rounded-xl border border-[#35433B] bg-[#131715] px-3 text-xs text-[#EFECE4] placeholder:text-[#737E75] focus:border-[#EFECE4] focus:outline-none"
+              className="flex-1 min-h-[44px] rounded-2xl border border-transparent bg-[#1E2421] px-3.5 text-base text-[#EFECE4] placeholder:text-neutral-500 focus:border-[#EFECE4] focus:outline-none"
               autoFocus
             />
             <button
               type="submit"
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#EFECE4] text-xs font-semibold text-[#131715] hover:bg-[#FAF7F0] transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-2xl bg-[#EFECE4] text-sm font-semibold text-[#111412] hover:bg-[#FAF7F0] transition-colors whitespace-nowrap touch-manipulation"
             >
               Add
             </button>
@@ -356,25 +398,25 @@ export function JournalTab({
       </section>
 
       {/* Recent Entries Timeline */}
-      <section aria-label="Recent entries timeline" className="space-y-2.5">
+      <section aria-label="Recent entries timeline" className="space-y-3">
         <div className="flex items-baseline justify-between px-1">
-          <h2 className="text-sm font-semibold text-[#EFECE4] tracking-tight">
+          <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight">
             Recent Entries
           </h2>
-          <span className="font-mono text-xs tabular-nums text-[#8E988E]">
+          <span className="font-mono text-xs tabular-nums text-neutral-400">
             {timelineItems.length} {timelineItems.length === 1 ? 'day' : 'days'}
           </span>
         </div>
 
         {timelineItems.length === 0 ? (
-          <div className="rounded-2xl border border-[#2C3630] bg-[#1B211E] px-4 py-6 text-center">
-            <p className="text-sm text-[#CBD3C9]">Your timeline begins here.</p>
-            <p className="mt-1 text-xs text-[#8E988E]">
+          <div className="rounded-3xl border border-white/[0.06] bg-[#161B18] px-5 py-7 text-center">
+            <p className="text-sm font-medium text-neutral-200">Your timeline begins here.</p>
+            <p className="mt-1 text-xs text-neutral-400">
               Log a pillar score, tap a context chip, or jot down one win above.
             </p>
           </div>
         ) : (
-          <ul className="space-y-2" data-testid="journal-timeline">
+          <ul className="space-y-2.5" data-testid="journal-timeline">
             {timelineItems.map(({ date, log, snippet }) => {
               const isSelected = date === selectedDate;
               const phys = log && isValidPillarScore(log.physical) ? log.physical : null;
@@ -390,10 +432,10 @@ export function JournalTab({
                       onSelectDate(date);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className={`w-full text-left rounded-2xl p-3.5 transition-colors ${
+                    className={`w-full text-left rounded-3xl p-4 transition-colors touch-manipulation ${
                       isSelected
-                        ? 'border-2 border-[#EFECE4] bg-[#212924]'
-                        : 'border border-[#2C3630] bg-[#1B211E] hover:border-[#46564C]'
+                        ? 'border border-[#EFECE4]/70 bg-[#1B211E]'
+                        : 'border border-white/[0.06] bg-[#161B18] hover:bg-[#1A201D]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -401,7 +443,6 @@ export function JournalTab({
                         {formatTimelineDate(date, todayKey)}
                       </span>
 
-                      {/* Labeled high-contrast monochrome-safe mini badges (P 4, M 3, S 5) */}
                       <div
                         className="flex items-center gap-1.5"
                         aria-label={`Vitality: Physical ${phys ?? 'unlogged'}, Mental ${ment ?? 'unlogged'}, Spiritual ${spir ?? 'unlogged'}`}
@@ -413,17 +454,17 @@ export function JournalTab({
                     </div>
 
                     {snippet ? (
-                      <p className="mt-2 text-xs leading-relaxed text-[#D5DBD2] line-clamp-2">
+                      <p className="mt-2 text-sm leading-relaxed text-neutral-300 line-clamp-2">
                         {snippet}
                       </p>
                     ) : (
-                      <p className="mt-2 text-xs text-[#8E988E]">
+                      <p className="mt-2 text-xs text-neutral-500">
                         Check-in logged · No written note yet
                       </p>
                     )}
 
                     {tags.length > 0 && (
-                      <p className="mt-2 text-[11px] text-[#A8B0A6] truncate">
+                      <p className="mt-2 text-xs text-neutral-400 truncate">
                         {tags.join(' · ')}
                       </p>
                     )}

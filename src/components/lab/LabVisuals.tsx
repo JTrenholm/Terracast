@@ -25,9 +25,8 @@ import { buildUnifiedJournalText } from '../../engine/textMiner';
 import { hasJournalContent, isValidPillarScore } from '../../engine/vitality';
 import type { DailyLog, Habit, JournalEntry } from '../../types/models';
 import {
-  addCalendarDays,
-  compareDateKeys,
   formatTimelineDate,
+  getLastNCalendarDays,
   parseLocalDateKey,
 } from '../../utils/dates';
 import { PILLAR_INFO } from '../PillarBadge';
@@ -56,7 +55,7 @@ interface GridTile {
   journal: JournalEntry | undefined;
 }
 
-const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
 
 export function VitalityConsistencyGrid({
   todayKey,
@@ -68,43 +67,35 @@ export function VitalityConsistencyGrid({
 
   const activeHabits = useMemo(() => habits.filter((h) => h.active), [habits]);
 
-  const { tiles, loggedCount, highCount, journalCount, eligibleCount } = useMemo(() => {
-    const todayDateObj = parseLocalDateKey(todayKey);
-    const todayDow = todayDateObj.getDay(); // 0=Sun, 1=Mon..6=Sat
-    const daysSinceMonday = (todayDow + 6) % 7;
-    // 4-week calendar matrix aligned Monday -> Sunday with today inside Row 4
-    const startMonday = addCalendarDays(todayKey, -(daysSinceMonday + 21));
+  const { tiles, columnHeaders, loggedCount, highCount, journalCount } = useMemo(() => {
+    const windowDays = getLastNCalendarDays(todayKey, 28);
+    const headers = windowDays.slice(0, 7).map((date) => {
+      const dow = parseLocalDateKey(date).getDay();
+      return DAY_LETTERS[dow] ?? '';
+    });
 
     const out: GridTile[] = [];
     let logged = 0;
     let high = 0;
     let journals = 0;
-    let eligible = 0;
 
-    for (let i = 0; i < 28; i += 1) {
-      const date = addCalendarDays(startMonday, i);
-      const isFuture = compareDateKeys(date, todayKey) > 0;
+    for (const date of windowDays) {
       const isToday = date === todayKey;
       const dObj = parseLocalDateKey(date);
-      const log = !isFuture ? logsByDate.get(date) : undefined;
-      const journal = !isFuture ? journalsByDate.get(date) : undefined;
+      const log = logsByDate.get(date);
+      const journal = journalsByDate.get(date);
       const overall = log ? getLogMetricScore(log, 'overall') : null;
       const hasJournal = Boolean(journal && hasJournalContent(journal));
       const hasUnstick = Boolean(log && Number.isFinite(log.unstickWins) && log.unstickWins > 0);
 
-      if (!isFuture) {
-        eligible += 1;
-        if (overall !== null) {
-          logged += 1;
-          if (overall >= 3.8) high += 1;
-        }
-        if (hasJournal) journals += 1;
+      if (overall !== null) {
+        logged += 1;
+        if (overall >= 3.8) high += 1;
       }
+      if (hasJournal) journals += 1;
 
       let tier: GridTile['tier'] = 'empty';
-      if (isFuture) {
-        tier = 'future';
-      } else if (overall === null) {
+      if (overall === null) {
         tier = 'empty';
       } else if (overall < 2.5) {
         tier = 'low';
@@ -117,7 +108,7 @@ export function VitalityConsistencyGrid({
       out.push({
         date,
         dayNum: dObj.getDate(),
-        isFuture,
+        isFuture: false,
         isToday,
         overall,
         tier,
@@ -130,98 +121,96 @@ export function VitalityConsistencyGrid({
 
     return {
       tiles: out,
+      columnHeaders: headers,
       loggedCount: logged,
       highCount: high,
       journalCount: journals,
-      eligibleCount: eligible,
     };
   }, [todayKey, logsByDate, journalsByDate]);
 
   const selectedTile = useMemo(
-    () => (selectedDate ? tiles.find((t) => t.date === selectedDate && !t.isFuture) ?? null : null),
+    () => (selectedDate ? tiles.find((t) => t.date === selectedDate) ?? null : null),
     [selectedDate, tiles]
   );
 
   const takeaway = useMemo(() => {
     if (loggedCount === 0) {
-      return 'No check-ins in the last 4 weeks yet — tap any day after logging to inspect.';
+      return '0 / 28 days logged · tap any day after logging to inspect.';
     }
-    const pct = Math.round((loggedCount / Math.max(1, eligibleCount)) * 100);
-    return `${loggedCount}/${eligibleCount} days logged (${pct}%) · ${highCount} high-vitality · ${journalCount} journaled`;
-  }, [loggedCount, eligibleCount, highCount, journalCount]);
+    const pct = Math.round((loggedCount / 28) * 100);
+    return `${loggedCount} / 28 days logged (${pct}%) · ${highCount} high-vitality · ${journalCount} journaled`;
+  }, [loggedCount, highCount, journalCount]);
 
   return (
     <section
       aria-label="28-Day Vitality and Consistency Grid"
       data-testid="vitality-consistency-grid"
-      className="rounded-xl border border-[#252A34] bg-[#161920] overflow-hidden"
+      className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
     >
-      <div className="px-4 py-3 border-b border-[#252A34] space-y-1">
+      <div className="px-4 py-3.5 border-b border-white/[0.07] space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold text-[#F1F5F9]">28-Day Vitality &amp; Consistency</h2>
-          <span className="font-mono text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0">
+          <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
+            28-Day Vitality &amp; Consistency
+          </h2>
+          <span className="font-mono text-[10px] text-slate-400 whitespace-nowrap shrink-0">
             Tap day to inspect
           </span>
         </div>
-        <p className="text-[11px] text-[#CBD5E1] font-mono tabular-nums">{takeaway}</p>
+        <p className="text-[11px] text-slate-300 font-mono tabular-nums">{takeaway}</p>
       </div>
 
-      <div className="p-3.5 bg-[#0E1014] space-y-2.5">
-        {/* Mon..Sun Column Headers */}
-        <div className="grid grid-cols-7 gap-1.5 text-center font-mono text-[10px] text-[#94A3B8]">
-          {WEEKDAY_HEADERS.map((lbl, idx) => (
+      <div className="p-4 bg-[#0C0E12]/60 space-y-2.5">
+        {/* Dynamic 7-Column Weekday Headers aligned to exact 28-day window */}
+        <div className="grid grid-cols-7 gap-1.5 text-center font-mono text-[10px] text-slate-400">
+          {columnHeaders.map((lbl, idx) => (
             <span key={`${lbl}-${idx}`}>{lbl}</span>
           ))}
         </div>
 
-        {/* 4x7 Calendar Tile Matrix */}
-        <div className="grid grid-cols-7 gap-1.5" role="grid" aria-label="Last 4 weeks vitality matrix">
+        {/* Exact 4x7 (28-day) Calendar Tile Matrix */}
+        <div className="grid grid-cols-7 gap-1.5" role="grid" aria-label="Last 28 days vitality matrix">
           {tiles.map((tile) => {
             const isSelected = selectedTile?.date === tile.date;
 
             let tileStyle =
-              'border border-dashed border-[#333B4A] bg-[#0E1014] text-[#64748B] hover:border-[#94A3B8]';
+              'bg-[#1A202B] text-slate-500 hover:bg-[#232B39] hover:text-slate-200';
             let dotColor = 'bg-[#CBD5E1]';
             let tickColor = 'bg-[#CBD5E1]';
 
-            if (tile.tier === 'future') {
-              tileStyle = 'border border-[#1A1F28] bg-[#0B0D11] text-[#334155] opacity-40 cursor-default';
-            } else if (tile.tier === 'low') {
+            if (tile.tier === 'low') {
               tileStyle =
-                'border border-[#475569] bg-[#252A34] text-[#E2E8F0] hover:border-[#CBD5E1]';
+                'bg-[#2A3342] text-slate-200 hover:bg-[#354052]';
               dotColor = 'bg-[#F1F5F9]';
               tickColor = 'bg-[#F1F5F9]';
             } else if (tile.tier === 'steady') {
               tileStyle =
-                'border border-[#CBD5E1] bg-[#788394] text-[#0E1014] font-semibold hover:border-[#FFFFFF]';
-              dotColor = 'bg-[#0E1014]';
-              tickColor = 'bg-[#0E1014]';
+                'bg-[#7D8A9E] text-[#0C0E12] font-semibold hover:bg-[#8E9BAF]';
+              dotColor = 'bg-[#0C0E12]';
+              tickColor = 'bg-[#0C0E12]';
             } else if (tile.tier === 'high') {
               tileStyle =
-                'border border-[#FFFFFF] bg-[#F1F5F9] text-[#0E1014] font-bold hover:bg-white';
-              dotColor = 'bg-[#0E1014]';
-              tickColor = 'bg-[#0E1014]';
+                'bg-[#F1F5F9] text-[#0C0E12] font-bold hover:bg-white';
+              dotColor = 'bg-[#0C0E12]';
+              tickColor = 'bg-[#0C0E12]';
             }
 
             const focusRing = isSelected
-              ? 'ring-2 ring-[#FFFFFF] ring-offset-1 ring-offset-[#0E1014]'
+              ? 'ring-2 ring-[#FFFFFF] ring-offset-1 ring-offset-[#0C0E12]'
               : tile.isToday
-                ? 'ring-1 ring-[#CBD5E1] ring-offset-1 ring-offset-[#0E1014]'
+                ? 'border-2 border-[#F1F5F9]'
                 : '';
 
             return (
               <button
                 key={tile.date}
                 type="button"
-                disabled={tile.isFuture}
                 aria-pressed={isSelected}
                 aria-label={`${tile.date}${tile.overall !== null ? `, overall ${tile.overall.toFixed(1)}` : ', unlogged'}${tile.hasJournal ? ', has journal' : ''}${tile.hasUnstick ? ', inertia broken' : ''}`}
                 data-testid={`consistency-tile-${tile.date}`}
                 onClick={() =>
-                  !tile.isFuture &&
                   setSelectedDate((cur) => (cur === tile.date ? null : tile.date))
                 }
-                className={`relative flex h-10 flex-col items-center justify-center rounded-lg font-mono text-[11px] tabular-nums transition-transform active:scale-95 ${tileStyle} ${focusRing}`}
+                className={`relative flex h-10 flex-col items-center justify-center rounded-lg font-mono text-[11px] tabular-nums transition-transform active:scale-95 touch-manipulation ${tileStyle} ${focusRing}`}
               >
                 <span className="leading-none">{tile.dayNum}</span>
                 {tile.overall !== null && (
@@ -253,27 +242,27 @@ export function VitalityConsistencyGrid({
         </div>
 
         {/* Crisp Monochrome 4-Step Luminance & Indicator Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1E232D] font-mono text-[10px] text-[#94A3B8]">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] font-mono text-[10px] text-slate-400">
+          <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-[3px] border border-dashed border-[#475569] bg-[#0E1014]" />
+              <span className="h-2.5 w-2.5 rounded-[3px] bg-[#1A202B]" />
               Empty
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-[3px] border border-[#475569] bg-[#252A34]" />
+              <span className="h-2.5 w-2.5 rounded-[3px] bg-[#2A3342]" />
               Low
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-[3px] border border-[#CBD5E1] bg-[#788394]" />
+              <span className="h-2.5 w-2.5 rounded-[3px] bg-[#7D8A9E]" />
               Steady
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-[3px] border border-[#FFFFFF] bg-[#F1F5F9]" />
+              <span className="h-2.5 w-2.5 rounded-[3px] bg-[#F1F5F9]" />
               High
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-[#CBD5E1]">
+          <div className="flex items-center gap-2 text-slate-300">
             <span>• Journal</span>
             <span>/ Unstick</span>
           </div>
@@ -873,47 +862,49 @@ export function ActionPlaybookSection({
   playbook,
   onTriggerAction,
 }: ActionPlaybookSectionProps) {
-  // Honest Cold-Start Guard (< 7 logged days)
+  // Streamlined Cold-Start Calibration Progress Card (< 7 logged days)
   if (!playbook.calibrated) {
     const pct = Math.min(100, Math.round((playbook.loggedDays / playbook.requiredDays) * 100));
+    const daysLeft7 = Math.max(0, 7 - playbook.loggedDays);
+    const daysLeft14 = Math.max(0, 14 - playbook.loggedDays);
     return (
       <section
-        aria-label="Action Playbook Calibration"
+        aria-label="Calibration Progress"
         data-testid="playbook-cold-start"
-        className="rounded-xl border border-[#252A34] bg-[#161920] p-4 space-y-3"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] p-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold text-[#F1F5F9]">Playbook Calibration Progress</h2>
+          <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
+            Calibration Progress
+          </h2>
           <span className="font-mono text-xs font-semibold tabular-nums text-[#F1F5F9]">
-            {playbook.loggedDays} / {playbook.requiredDays} days logged
+            {playbook.loggedDays} / {playbook.requiredDays} days
           </span>
         </div>
 
-        <div className="h-2 w-full overflow-hidden rounded-full border border-[#2D3340] bg-[#0E1014]">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
           <div
-            className="h-full bg-[#F1F5F9] transition-all duration-300"
-            style={{ width: `${Math.max(playbook.loggedDays > 0 ? 8 : 0, pct)}%` }}
+            className="h-full rounded-full bg-[#F1F5F9] transition-all duration-300"
+            style={{ width: `${Math.max(playbook.loggedDays > 0 ? 10 : 0, pct)}%` }}
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-2 pt-1 text-xs">
-          <div className="rounded-lg border border-[#252A34] bg-[#0E1014] px-3 py-2.5 space-y-0.5">
-            <p className="font-mono text-[10.5px] font-semibold text-[#F1F5F9]">
-              Unlocks at Day 7 ({Math.max(0, 7 - playbook.loggedDays)}d left)
-            </p>
-            <p className="text-[11px] leading-relaxed text-[#94A3B8]">
-              Habit Impact Dumbbell Plot, Weekday Rhythm scan, and your first ranked Action Playbook moves.
-            </p>
-          </div>
-          <div className="rounded-lg border border-dashed border-[#2D3340] bg-[#0E1014] px-3 py-2.5 space-y-0.5">
-            <p className="font-mono text-[10.5px] font-semibold text-[#CBD5E1]">
-              Unlocks at Day 14 ({Math.max(0, 14 - playbook.loggedDays)}d left)
-            </p>
-            <p className="text-[11px] leading-relaxed text-[#94A3B8]">
-              Live Next-Day Lag early warnings, compounding Habit Synergies, and Clear Signal confidence grades.
-            </p>
-          </div>
-        </div>
+        <ul className="space-y-1.5 text-xs leading-relaxed text-slate-400">
+          <li className="flex items-start gap-2">
+            <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#F1F5F9] shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-medium text-slate-200">Day 7 ({daysLeft7}d left):</strong>{' '}
+              Habit Impact plot, weekday rhythm, and ranked Action Playbook.
+            </span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-medium text-slate-300">Day 14 ({daysLeft14}d left):</strong>{' '}
+              Next-day lag forecasts, habit synergies, and Clear Signal grades.
+            </span>
+          </li>
+        </ul>
       </section>
     );
   }

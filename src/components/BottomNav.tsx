@@ -22,8 +22,8 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
       data-testid="bottom-nav"
       className={`shrink-0 z-30 w-full border-t transition-colors duration-200 pb-[env(safe-area-inset-bottom)] ${
         isLab
-          ? 'bg-[#0E1014] border-[#252A34]'
-          : 'bg-[#131715] border-[#252E29]'
+          ? 'bg-[#0C0E12] border-white/[0.07]'
+          : 'bg-[#0E1110] border-white/[0.06]'
       }`}
     >
       <div className="grid grid-cols-4 h-16 px-2">

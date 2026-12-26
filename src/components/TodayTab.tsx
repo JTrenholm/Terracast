@@ -124,7 +124,7 @@ export function TodayTab({
     activeExperiment && activeBlock ? activeExperiment.adherence[selectedDate] === true : false;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Hero: Live Pixel-Art Terrarium */}
       <TerrariumCanvas
         campName={campName}
@@ -146,7 +146,7 @@ export function TodayTab({
         <section
           aria-label="Terrarium visual time-lapse sandbox"
           data-testid="visual-sandbox-strip"
-          className="rounded-2xl border-2 border-[#EFECE4] bg-[#161B18] p-3.5 space-y-2.5"
+          className="rounded-3xl border-2 border-[#EFECE4] bg-[#161B18] p-4 space-y-2.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -159,19 +159,18 @@ export function TodayTab({
               type="button"
               onClick={() => onUpdateSandbox({ ...sandbox, enabled: false })}
               data-testid="exit-sandbox-btn"
-              className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[#EFECE4] bg-[#EFECE4] px-2.5 font-mono text-[10px] font-bold text-[#131715] hover:bg-white shrink-0"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-full bg-[#EFECE4] px-2.5 font-mono text-[10px] font-bold text-[#111412] hover:bg-white shrink-0 touch-manipulation"
             >
               <X className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />
               <span>Exit Sandbox</span>
             </button>
           </div>
 
-          {/* Tier / Age Preset */}
           <div className="space-y-1">
-            <span className="block font-mono text-[10px] uppercase tracking-wide text-[#A8B0A6]">
+            <span className="block font-mono text-[10px] uppercase tracking-wide text-neutral-400">
               Tier / Age
             </span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {SANDBOX_TIERS.map((opt) => {
                 const active = sandbox.tierPreset === opt.id;
                 return (
@@ -181,10 +180,10 @@ export function TodayTab({
                     aria-pressed={active}
                     data-testid={`sandbox-tier-${opt.id}`}
                     onClick={() => onUpdateSandbox({ ...sandbox, tierPreset: opt.id })}
-                    className={`min-h-[28px] rounded-lg border px-2 font-mono text-[10px] transition-colors ${
+                    className={`min-h-[28px] rounded-full px-2.5 font-mono text-[10px] transition-colors touch-manipulation ${
                       active
-                        ? 'border-[#EFECE4] bg-[#EFECE4] font-bold text-[#131715]'
-                        : 'border-[#313D36] bg-[#111513] text-[#CBD3C9] hover:border-[#6A786F]'
+                        ? 'bg-[#EFECE4] font-bold text-[#111412]'
+                        : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
                     }`}
                   >
                     {opt.label}
@@ -194,12 +193,11 @@ export function TodayTab({
             </div>
           </div>
 
-          {/* Neglect / Ruins Preset */}
           <div className="space-y-1">
-            <span className="block font-mono text-[10px] uppercase tracking-wide text-[#A8B0A6]">
+            <span className="block font-mono text-[10px] uppercase tracking-wide text-neutral-400">
               Neglect / Ruins
             </span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {SANDBOX_DECAYS.map((opt) => {
                 const active = sandbox.decayPreset === opt.id;
                 return (
@@ -209,10 +207,10 @@ export function TodayTab({
                     aria-pressed={active}
                     data-testid={`sandbox-decay-${opt.id}`}
                     onClick={() => onUpdateSandbox({ ...sandbox, decayPreset: opt.id })}
-                    className={`min-h-[28px] rounded-lg border px-2 font-mono text-[10px] transition-colors ${
+                    className={`min-h-[28px] rounded-full px-2.5 font-mono text-[10px] transition-colors touch-manipulation ${
                       active
-                        ? 'border-[#EFECE4] bg-[#EFECE4] font-bold text-[#131715]'
-                        : 'border-[#313D36] bg-[#111513] text-[#CBD3C9] hover:border-[#6A786F]'
+                        ? 'bg-[#EFECE4] font-bold text-[#111412]'
+                        : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
                     }`}
                   >
                     {opt.label}
@@ -222,12 +220,11 @@ export function TodayTab({
             </div>
           </div>
 
-          {/* Season Override */}
           <div className="space-y-1">
-            <span className="block font-mono text-[10px] uppercase tracking-wide text-[#A8B0A6]">
+            <span className="block font-mono text-[10px] uppercase tracking-wide text-neutral-400">
               Season
             </span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {SANDBOX_SEASONS.map((opt) => {
                 const active = sandbox.seasonOverride === opt.id;
                 return (
@@ -237,10 +234,10 @@ export function TodayTab({
                     aria-pressed={active}
                     data-testid={`sandbox-season-${opt.id}`}
                     onClick={() => onUpdateSandbox({ ...sandbox, seasonOverride: opt.id })}
-                    className={`min-h-[28px] rounded-lg border px-2 font-mono text-[10px] transition-colors ${
+                    className={`min-h-[28px] rounded-full px-2.5 font-mono text-[10px] transition-colors touch-manipulation ${
                       active
-                        ? 'border-[#EFECE4] bg-[#EFECE4] font-bold text-[#131715]'
-                        : 'border-[#313D36] bg-[#111513] text-[#CBD3C9] hover:border-[#6A786F]'
+                        ? 'bg-[#EFECE4] font-bold text-[#111412]'
+                        : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
                     }`}
                   >
                     {opt.label}
@@ -250,12 +247,11 @@ export function TodayTab({
             </div>
           </div>
 
-          {/* Weather Quick-Test */}
           <div className="space-y-1">
-            <span className="block font-mono text-[10px] uppercase tracking-wide text-[#A8B0A6]">
+            <span className="block font-mono text-[10px] uppercase tracking-wide text-neutral-400">
               Weather
             </span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {SANDBOX_WEATHERS.map((opt) => {
                 const active = sandbox.weatherPreset === opt.id;
                 return (
@@ -265,10 +261,10 @@ export function TodayTab({
                     aria-pressed={active}
                     data-testid={`sandbox-weather-${opt.id}`}
                     onClick={() => onUpdateSandbox({ ...sandbox, weatherPreset: opt.id })}
-                    className={`min-h-[28px] rounded-lg border px-2 font-mono text-[10px] transition-colors ${
+                    className={`min-h-[28px] rounded-full px-2.5 font-mono text-[10px] transition-colors touch-manipulation ${
                       active
-                        ? 'border-[#EFECE4] bg-[#EFECE4] font-bold text-[#131715]'
-                        : 'border-[#313D36] bg-[#111513] text-[#CBD3C9] hover:border-[#6A786F]'
+                        ? 'bg-[#EFECE4] font-bold text-[#111412]'
+                        : 'bg-[#1E2421] text-neutral-300 hover:bg-[#27302C]'
                     }`}
                   >
                     {opt.label}
@@ -280,24 +276,24 @@ export function TodayTab({
         </section>
       )}
 
-      {/* Tri-Pillar Check-In Card */}
+      {/* Tri-Pillar Vitality Check-In Card */}
       <section
         aria-label="Tri-pillar daily check-in"
         data-tour="vitality-checkin"
-        className="rounded-2xl border border-[#2C3630] bg-[#1B211E] p-4 space-y-4"
+        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-4"
       >
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#EFECE4] tracking-tight">
+          <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight">
             Vitality Check-In
           </h2>
-          <span className="text-xs text-[#A8B0A6] font-mono tabular-nums">
+          <span className="text-xs text-neutral-400 font-mono tabular-nums">
             {vitality.overall !== null
               ? `7d avg ${vitality.overall.toFixed(1)}`
               : 'Tap 1–5 to tune'}
           </span>
         </div>
 
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           {PILLARS.map((pillarId) => {
             const info = PILLAR_INFO[pillarId];
             const currentScore = log[pillarId];
@@ -311,14 +307,14 @@ export function TodayTab({
                     <span className="text-sm font-medium text-[#EFECE4]">
                       {info.label}
                     </span>
-                    <span className="text-xs text-[#8E988E] hidden xs:inline">
+                    <span className="text-xs text-neutral-500 hidden xs:inline">
                       · {info.hint}
                     </span>
                   </div>
                   <span
                     data-testid={`rolling-avg-${pillarId}`}
                     className={`font-mono text-xs tabular-nums ${
-                      rollingAvg !== null ? 'text-[#EFECE4] font-medium' : 'text-[#768077]'
+                      rollingAvg !== null ? 'text-neutral-300 font-medium' : 'text-neutral-500'
                     }`}
                   >
                     {rollingAvg !== null ? `7d ${rollingAvg.toFixed(1)}` : '7d —'}
@@ -341,10 +337,10 @@ export function TodayTab({
                         onClick={() =>
                           void onSetPillarScore(pillarId, isSelected ? null : value)
                         }
-                        className={`min-h-[44px] rounded-xl text-sm font-mono tabular-nums transition-all duration-150 active:scale-95 ${
+                        className={`min-h-[44px] rounded-2xl text-sm font-mono tabular-nums transition-all duration-150 active:scale-95 touch-manipulation ${
                           isSelected
-                            ? `bg-[#EFECE4] text-[#131715] border-2 border-[#EFECE4] font-bold ring-2 ring-offset-2 ring-offset-[#1B211E] ${info.colorRing}`
-                            : 'border border-[#313D36] bg-[#141916] text-[#CBD3C9] hover:border-[#4D5E54] hover:text-[#EFECE4]'
+                            ? 'bg-[#EFECE4] text-[#111412] font-bold shadow-xs'
+                            : 'bg-[#1E2421] text-neutral-300 font-medium hover:bg-[#262E2A] hover:text-[#EFECE4]'
                         }`}
                       >
                         {value}
@@ -362,14 +358,14 @@ export function TodayTab({
       <section
         aria-label="Daily habits"
         data-tour="habits-card"
-        className="rounded-2xl border border-[#2C3630] bg-[#1B211E] p-4 space-y-3"
+        className="rounded-3xl border border-white/[0.06] bg-[#161B18] p-5 space-y-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2 min-w-0">
-            <h2 className="text-sm font-semibold text-[#EFECE4] tracking-tight">
+            <h2 className="text-[15px] font-semibold text-[#EFECE4] tracking-tight">
               Daily Habits
             </h2>
-            <span className="font-mono text-xs tabular-nums text-[#A8B0A6]">
+            <span className="font-mono text-xs tabular-nums text-neutral-400">
               {completedActiveCount}/{activeHabits.length}
             </span>
           </div>
@@ -377,20 +373,20 @@ export function TodayTab({
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-[#35433B] bg-[#151A17] text-xs font-medium text-[#EFECE4] hover:bg-[#212924] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full bg-[#1E2421] text-xs font-medium text-neutral-200 hover:bg-[#262E2A] hover:text-[#EFECE4] transition-colors whitespace-nowrap shrink-0 touch-manipulation"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Manage Habits</span>
+            <span>Manage</span>
           </button>
         </div>
 
         {activeHabits.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#36443B] bg-[#141916] px-4 py-5 text-center">
-            <p className="text-sm text-[#CBD3C9]">No active habits right now.</p>
+          <div className="rounded-2xl bg-[#1E2421] px-4 py-6 text-center">
+            <p className="text-sm text-neutral-300">No active habits right now.</p>
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="mt-2 text-xs font-semibold text-[#EFECE4] underline underline-offset-4"
+              className="mt-2 text-xs font-semibold text-[#EFECE4] underline underline-offset-4 touch-manipulation"
             >
               Add or restore habits
             </button>
@@ -406,18 +402,18 @@ export function TodayTab({
                     role="checkbox"
                     aria-checked={checked}
                     onClick={() => void onToggleHabit(habit.id)}
-                    className={`w-full flex items-center gap-3 min-h-[52px] px-3.5 py-2.5 rounded-xl text-left transition-all duration-150 active:scale-[0.99] ${
+                    className={`w-full flex items-center gap-3 min-h-[54px] px-3.5 py-3 rounded-2xl text-left transition-all duration-150 active:scale-[0.99] touch-manipulation ${
                       checked
-                        ? 'border-2 border-[#EFECE4] bg-[#212924]'
-                        : 'border border-[#2E3A33] bg-[#141916] hover:border-[#44544A]'
+                        ? 'bg-[#131715]'
+                        : 'bg-[#1E2421] hover:bg-[#252D29]'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 transition-colors ${
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
                         checked
-                          ? 'border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                          : 'border-[#5A685E] bg-[#1B211E]'
+                          ? 'bg-[#EFECE4] text-[#111412]'
+                          : 'border-[1.5px] border-white/25 bg-[#161B18]'
                       }`}
                     >
                       {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
@@ -425,15 +421,19 @@ export function TodayTab({
 
                     <span className="flex-1 min-w-0">
                       <span
-                        className={`block text-sm truncate transition-colors ${
-                          checked ? 'font-semibold text-[#EFECE4]' : 'font-medium text-[#D5DBD2]'
+                        className={`block text-sm leading-snug break-words transition-all ${
+                          checked
+                            ? 'font-medium text-[#EFECE4] opacity-60 line-through decoration-white/30'
+                            : 'font-medium text-[#EFECE4]'
                         }`}
                       >
                         {habit.label}
                       </span>
                     </span>
 
-                    <PillarBadge pillar={habit.pillar} compact />
+                    <div className={checked ? 'opacity-60' : ''}>
+                      <PillarBadge pillar={habit.pillar} compact />
+                    </div>
                   </button>
                 </li>
               );
@@ -447,18 +447,18 @@ export function TodayTab({
         <section
           aria-label="Active trial check-in"
           data-testid="today-active-trial-card"
-          className="rounded-2xl border border-[#2C3630] bg-[#1B211E] px-4 py-3.5 space-y-2.5"
+          className="rounded-3xl border border-white/[0.06] bg-[#161B18] px-5 py-4 space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <FlaskConical className="w-4 h-4 text-[#CBD3C9] shrink-0" aria-hidden="true" />
-              <span className="text-sm font-semibold text-[#EFECE4] truncate">
+              <FlaskConical className="w-4 h-4 text-neutral-300 shrink-0" aria-hidden="true" />
+              <span className="text-sm font-semibold text-[#EFECE4] leading-snug break-words">
                 {activeExperiment.title}
               </span>
             </div>
             <span
               data-testid="today-trial-block-pill"
-              className="rounded-lg border border-[#3B4B42] bg-[#141916] px-2 py-0.5 font-mono text-[11px] font-medium text-[#EFECE4] whitespace-nowrap shrink-0"
+              className="rounded-full bg-[#1E2421] px-2.5 py-1 font-mono text-[11px] font-medium text-[#EFECE4] whitespace-nowrap shrink-0"
             >
               {formatBlockLabel(activeBlock, activeExperiment)}
             </span>
@@ -469,10 +469,10 @@ export function TodayTab({
             aria-pressed={followedTodayBlock}
             data-testid="today-trial-adherence-btn"
             onClick={() => void onToggleExperimentAdherence(activeExperiment.id, selectedDate)}
-            className={`w-full flex items-center justify-between gap-3 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-all active:scale-[0.99] ${
+            className={`w-full flex items-center justify-between gap-3 min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold transition-all active:scale-[0.99] touch-manipulation ${
               followedTodayBlock
-                ? 'border-2 border-[#EFECE4] bg-[#EFECE4] text-[#131715]'
-                : 'border border-[#3B4B42] bg-[#141916] text-[#EFECE4] hover:border-[#EFECE4]'
+                ? 'bg-[#EFECE4] text-[#111412]'
+                : 'bg-[#1E2421] text-[#EFECE4] hover:bg-[#262E2A]'
             }`}
           >
             <span>Followed today&apos;s block</span>
@@ -490,14 +490,14 @@ export function TodayTab({
         </section>
       )}
 
-      {/* Activated Pass 2 Stuck / Off? Helper Button */}
+      {/* Stuck / Off? Helper Button */}
       <div className="pt-1">
         <button
           type="button"
           onClick={onOpenHelper}
           data-testid="open-helper-button"
           data-tour="stuck-button"
-          className="w-full inline-flex items-center justify-center gap-2.5 min-h-[50px] px-5 rounded-full border-2 border-[#EFECE4] bg-[#EFECE4] text-sm font-semibold text-[#131715] hover:bg-[#FAF7F0] active:scale-[0.99] transition-all shadow-sm"
+          className="w-full inline-flex items-center justify-center gap-2.5 min-h-[50px] px-5 rounded-full bg-[#EFECE4] text-sm font-semibold text-[#111412] hover:bg-[#FAF7F0] active:scale-[0.99] transition-all shadow-sm touch-manipulation"
         >
           <LifeBuoy className="w-4 h-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
           <span>Stuck or feeling off?</span>

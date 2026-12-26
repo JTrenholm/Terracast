@@ -424,7 +424,7 @@ export function LabTab({
   };
 
   return (
-    <div className="space-y-4 text-[#F1F5F9]" data-testid="lab-view">
+    <div className="space-y-5 text-[#F1F5F9]" data-testid="lab-view">
       {/* Hidden file input for JSON Backup import (strictly hidden so native text never renders) */}
       <input
         ref={fileInputRef}
@@ -440,7 +440,7 @@ export function LabTab({
       <section
         aria-label="Data Lab controls"
         data-tour="lab-header"
-        className="rounded-xl border border-[#252A34] bg-[#161920] p-4 space-y-3"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] p-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -710,17 +710,19 @@ export function LabTab({
       <section
         aria-label="Weekly Run and One-Lever Brief"
         data-testid="weekly-brief-section"
-        className="rounded-xl border border-[#252A34] bg-[#161920] overflow-hidden"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#252A34]">
-          <h2 className="text-xs font-semibold text-[#F1F5F9]">Weekly Run &amp; One-Lever Brief</h2>
-          <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.07]">
+          <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9]">
+            Weekly Run &amp; One-Lever Brief
+          </h2>
+          <span className="font-mono text-[11px] tabular-nums text-slate-400">
             {weeklyBrief.loggedDays7d}/7d · {weeklyBrief.unstickWins7d} unstick
           </span>
         </div>
 
         {/* Clean 3-column tabular P / M / S summary */}
-        <div className="grid grid-cols-3 divide-x divide-[#252A34] border-b border-[#252A34]">
+        <div className="grid grid-cols-3 divide-x divide-white/[0.07]">
           {(['physical', 'mental', 'spiritual'] as const).map((pillar) => {
             const val = weeklyBrief.means7d[pillar];
             const isStrongest = weeklyBrief.strongestPillar === pillar && val !== null;
@@ -734,72 +736,73 @@ export function LabTab({
                 <div className="flex items-center justify-between gap-1">
                   <LabPillarTag pillar={pillar} />
                   {isStrongest && (
-                    <span className="font-mono text-[10px] text-[#E2E8F0]">▲ High</span>
+                    <span className="font-mono text-[10px] text-slate-200">▲ High</span>
                   )}
                   {isQuietest && (
-                    <span className="font-mono text-[10px] text-[#94A3B8]">▼ Quiet</span>
+                    <span className="font-mono text-[10px] text-slate-400">▼ Quiet</span>
                   )}
                 </div>
                 <p className="mt-2 font-mono text-xl font-semibold tabular-nums text-[#F1F5F9]">
                   {val !== null ? val.toFixed(2) : '—'}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#94A3B8]">{PILLAR_INFO[pillar].label}</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{PILLAR_INFO[pillar].label}</p>
               </div>
             );
           })}
         </div>
 
-        {/* Strictly ONE crisp bordered One-Lever Suggestion card */}
-        <div className="p-4">
-          {!weeklyBrief.unlocked ? (
-            <div
-              data-testid="one-lever-locked"
-              className="rounded-lg border border-dashed border-[#333B4A] bg-[#0E1014] p-3.5 text-xs leading-relaxed text-[#94A3B8]"
-            >
-              <p className="font-medium text-[#CBD5E1]">One-Lever Suggestion</p>
-              <p className="mt-1">{weeklyBrief.lockedReason}</p>
-            </div>
-          ) : weeklyBrief.oneLever ? (
-            <div
-              data-testid="one-lever-card"
-              className="rounded-lg border border-[#3B4456] bg-[#0E1014] p-3.5 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[#94A3B8]">
-                  One-Lever Suggestion · Optional 7-Day Focus
-                </span>
-                <span className="font-mono text-xs font-semibold tabular-nums text-[#F8FAFC] whitespace-nowrap">
-                  ▲ +{weeklyBrief.oneLever.delta.toFixed(2)}
-                </span>
-              </div>
+        {/* Quiet inline calibration note during cold start; crisp One-Lever Suggestion once unlocked */}
+        {!weeklyBrief.unlocked ? (
+          <div
+            data-testid="one-lever-locked"
+            className="border-t border-white/[0.07] px-4 py-3 text-xs leading-relaxed text-slate-400"
+          >
+            One-Lever Suggestion unlocks once 7 days are logged.
+          </div>
+        ) : (
+          <div className="border-t border-white/[0.07] p-4">
+            {weeklyBrief.oneLever ? (
+              <div
+                data-testid="one-lever-card"
+                className="rounded-xl bg-[#0C0E12] p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-400">
+                    One-Lever Suggestion · Optional 7-Day Focus
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[#F8FAFC] whitespace-nowrap">
+                    ▲ +{weeklyBrief.oneLever.delta.toFixed(2)}
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <LabPillarTag pillar={weeklyBrief.oneLever.habitPillar} />
-                <p className="text-sm font-semibold text-[#F1F5F9]">
-                  {weeklyBrief.oneLever.habitLabel}
+                <div className="flex items-center gap-2">
+                  <LabPillarTag pillar={weeklyBrief.oneLever.habitPillar} />
+                  <p className="text-sm font-semibold text-[#F1F5F9]">
+                    {weeklyBrief.oneLever.habitLabel}
+                  </p>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-300">
+                  {weeklyBrief.oneLever.rationale}
+                </p>
+
+                <p className="font-mono text-[11px] tabular-nums text-slate-400">
+                  {signalTierLabel(weeklyBrief.oneLever.signalTier)} ·{' '}
+                  {weeklyBrief.oneLever.isNextDayLag ? 'Next-day lag effect' : 'Same-day lift'} ·{' '}
+                  {Math.round(weeklyBrief.oneLever.completionRate7d * 100)}% completed this week
                 </p>
               </div>
-
-              <p className="text-xs leading-relaxed text-[#CBD5E1]">
-                {weeklyBrief.oneLever.rationale}
-              </p>
-
-              <p className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
-                {signalTierLabel(weeklyBrief.oneLever.signalTier)} ·{' '}
-                {weeklyBrief.oneLever.isNextDayLag ? 'Next-day lag effect' : 'Same-day lift'} ·{' '}
-                {Math.round(weeklyBrief.oneLever.completionRate7d * 100)}% completed this week
-              </p>
-            </div>
-          ) : (
-            <div
-              data-testid="one-lever-flat"
-              className="rounded-lg border border-[#2D3340] bg-[#0E1014] p-3.5 text-xs leading-relaxed text-[#94A3B8]"
-            >
-              No single habit stands out as a clear lift yet—keep logging naturally for a few more
-              contrasting days.
-            </div>
-          )}
-        </div>
+            ) : (
+              <div
+                data-testid="one-lever-flat"
+                className="rounded-xl bg-[#0C0E12] p-3.5 text-xs leading-relaxed text-slate-400"
+              >
+                No single habit stands out as a clear lift yet—keep logging naturally for a few more
+                contrasting days.
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Pass 9B Visual 1 — 28-Day Vitality & Consistency Grid */}
@@ -814,9 +817,9 @@ export function LabTab({
       <section
         aria-label="Habit Impact Dumbbell Plot"
         data-testid="habit-roi-section"
-        className="rounded-xl border border-[#252A34] bg-[#161920] overflow-hidden"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-[#252A34] space-y-2.5">
+        <div className="px-4 py-3.5 border-b border-white/[0.07] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold text-[#F1F5F9]">Habit Impact · Dumbbell Plot</h2>
             <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
@@ -907,9 +910,9 @@ export function LabTab({
       <section
         aria-label="Next-Day Lag Signals"
         data-testid="lag-signals-section"
-        className="rounded-xl border border-[#252A34] bg-[#161920] overflow-hidden"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#252A34]">
+        <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.07]">
           <h2 className="text-xs font-semibold text-[#F1F5F9]">Next-Day Lag · Day t → t+1</h2>
           <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
             {lagSignals.adjacentPairCount} adjacent pairs
@@ -1011,9 +1014,9 @@ export function LabTab({
         ref={textMinerRef}
         aria-label="Journal and Context Signal Miner"
         data-testid="text-miner-section"
-        className="rounded-xl border border-[#252A34] bg-[#161920] overflow-hidden"
+        className="rounded-2xl border border-white/[0.07] bg-[#141820] overflow-hidden"
       >
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#252A34]">
+        <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.07]">
           <h2 className="text-xs font-semibold text-[#F1F5F9]">
             Journal &amp; Context Signal Miner
           </h2>
